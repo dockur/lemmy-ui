@@ -97,7 +97,7 @@
     "register-service-worker": "^1.7.2",
     "run-node-webpack-plugin": "^2.0.0",
     "rxjs": "^7.8.2",
-    "sanitize-html": "^2.18.1",
+    "sanitize-html": "^2.18.2",
     "sass": "^1.106.1",
     "sass-loader": "^17.0.1",
     "serialize-javascript": "^7.1.4",
