@@ -2,13 +2,13 @@ import { isBrowser, platform } from "@utils/browser";
 import { numToSI, randomStr } from "@utils/helpers";
 import autosize from "autosize";
 import classNames from "classnames";
-import { NoOptionI18nKeys } from "i18next";
-import { Component, FormEvent } from "inferno";
+import { Component, InfernoNode, FormEvent } from "inferno";
 import { createElement } from "inferno-create-element";
 import { Prompt } from "inferno-router";
 import { Language, LanguageId, MyUserInfo } from "lemmy-js-client";
 import {
   concurrentImageUpload,
+  indentationLevelBreak,
   markdownFieldCharacterLimit,
   markdownHelpUrl,
   maxUploadImages,
@@ -21,18 +21,61 @@ import {
   setupTribute,
 } from "@utils/markdown";
 import { HttpService, I18NextService } from "@services/index";
-import { tippyMixin } from "../mixins/tippy-mixin";
 import { userNotLoggedInOrBanned, pictrsDeleteToast, toast } from "@utils/app";
 import { EmojiPicker } from "./emoji-picker";
-import { Icon, Spinner } from "./icon";
+import { Icon, IconType, Spinner } from "./icon";
 import { LanguageSelect } from "./language-select";
 import ProgressBar from "./progress-bar";
 import { validURL } from "@utils/helpers";
 import { createRef, RefObject } from "inferno";
 
-const LOCAL_STORAGE_KEY = "lemmy-markdown";
+const listIndentReg = /^(?<indent>[ ]*[-*+][ ]*)(?<rest>[^-*+][^$]*)?$/;
+const numberListIndentReg =
+  /^(?<indent>(?<head>[ ]*)(?<number>[0-9]+)(?<token>[.)])(?<tail>[ ]+))(?<rest>[^-*+][^$]*)?$/;
+const quoteIndentReg = /^(?<indent>[> ]*>[ ]*)(?<rest>[^>][^$]*)?$/;
+const spaceIndentReg = /^(?<indent>[ ]+)(?<rest>[^ ][^$]*)?$/;
+
+type FormatButtonType =
+  | "bold"
+  | "italic"
+  | "link"
+  | "header"
+  | "strikethrough"
+  | "quote"
+  | "list"
+  | "code"
+  | "subscript"
+  | "superscript"
+  | "spoiler";
+
+type MarkdownTextAreaType =
+  | "post"
+  | "comment"
+  | "community"
+  | "site_sidebar"
+  | "site_legal"
+  | "site_content_warning"
+  | "site_application_question"
+  | "tagline"
+  | "local_user_bio"
+  | "private_message"
+  | "registration_application"
+  | "registration_application_deny";
+
+type TypeAndId = {
+  type_: MarkdownTextAreaType;
+  id?: number;
+};
 
 interface MarkdownTextAreaProps {
+  /**
+   * Optional ID for the textarea when an external label uses htmlFor
+   */
+  id?: string;
+  /**
+   * A type and ID, necessary for saving / retrieving drafts
+   */
+  typeAndId: TypeAndId;
   /**
    * Initial content inside the textarea
    */
@@ -80,20 +123,22 @@ interface MarkdownTextAreaState {
   languageId?: number;
   previewMode: boolean;
   imageUploadStatus?: ImageUploadStatus;
+  lastAutoIndent: string;
 }
 
-@tippyMixin
 export class MarkdownTextArea extends Component<
   MarkdownTextAreaProps,
   MarkdownTextAreaState
 > {
   textAreaRef: RefObject<HTMLTextAreaElement> = createRef();
   state: MarkdownTextAreaState = {
+    // These two must be random for html purposes
     id: `markdown-textarea-${randomStr()}`,
     formId: `markdown-form-${randomStr()}`,
     content: undefined,
     languageId: this.props.initialLanguageId,
     previewMode: false,
+    lastAutoIndent: "",
   };
 
   async componentDidMount() {
@@ -103,7 +148,7 @@ export class MarkdownTextArea extends Component<
       if (textarea) {
         const content: string | undefined =
           this.props.initialContent ??
-          localStorage.getItem(LOCAL_STORAGE_KEY) ??
+          localStorage.getItem(localStorageKey(this.props.typeAndId)) ??
           undefined;
         this.setState({ content });
         autosize(textarea);
@@ -113,7 +158,9 @@ export class MarkdownTextArea extends Component<
           autosize.update(textarea);
         });
 
-        handleQuoteInsert(this);
+        if (this.props.typeAndId.type_ === "comment") {
+          handleInsertInitialQuote(this);
+        }
 
         if (this.props.focus) {
           textarea.focus();
@@ -122,8 +169,25 @@ export class MarkdownTextArea extends Component<
     }
   }
 
+  componentWillUnmount() {
+    const textarea = this.textAreaRef.current;
+    if (textarea) {
+      autosize.destroy(textarea);
+    }
+  }
+
+  componentDidUpdate(
+    _: MarkdownTextAreaProps & { children?: InfernoNode },
+    prevState: Readonly<MarkdownTextAreaState>,
+  ) {
+    if (this.state.content !== prevState.content && this.textAreaRef.current) {
+      autosize.update(this.textAreaRef.current);
+    }
+  }
+
   render() {
     const languageId = this.state.languageId;
+    const textareaId = this.props.id ?? this.state.id;
     const fileUploadRef = createRef<HTMLInputElement>();
     return createElement(
       this.props.renderAsDiv ? "div" : "form",
@@ -161,13 +225,10 @@ export class MarkdownTextArea extends Component<
                   {!this.props.imageUploadDisabled && (
                     <>
                       <label
-                        htmlFor={`file-upload-${this.state.id}`}
+                        htmlFor={`file-upload-${textareaId}`}
                         className={classNames("mb-0", {
                           pointer: this.props.myUserInfo,
                         })}
-                        data-tippy-content={I18NextService.i18n.t(
-                          "upload_image",
-                        )}
                       >
                         {this.state.imageUploadStatus ? (
                           <Spinner />
@@ -175,6 +236,7 @@ export class MarkdownTextArea extends Component<
                           <button
                             type="button"
                             className="btn btn-sm btn-link rounded-0 text-muted mb-0"
+                            aria-label={I18NextService.i18n.t("upload_image")}
                             onClick={() => {
                               fileUploadRef.current?.click();
                             }}
@@ -184,7 +246,7 @@ export class MarkdownTextArea extends Component<
                         )}
                       </label>
                       <input
-                        id={`file-upload-${this.state.id}`}
+                        id={`file-upload-${textareaId}`}
                         ref={fileUploadRef}
                         type="file"
                         accept="image/*,video/*"
@@ -229,10 +291,10 @@ export class MarkdownTextArea extends Component<
               )}
               <div>
                 <textarea
-                  id={this.state.id}
+                  id={textareaId}
                   ref={this.textAreaRef}
                   className={classNames(
-                    "form-control border-0 rounded-top-0 rounded-bottom",
+                    "form-control form-control-sm border-0 rounded-top-0 rounded-bottom",
                     {
                       "d-none": this.state.previewMode,
                     },
@@ -275,9 +337,11 @@ export class MarkdownTextArea extends Component<
                     />
                   )}
               </div>
-              <label className="visually-hidden" htmlFor={this.state.id}>
-                {I18NextService.i18n.t("body")}
-              </label>
+              {!this.props.id && (
+                <label className="visually-hidden" htmlFor={textareaId}>
+                  {I18NextService.i18n.t("body")}
+                </label>
+              )}
             </div>
           </div>
         </div>
@@ -346,10 +410,10 @@ export class MarkdownTextArea extends Component<
   }
 
   getFormatButton(
-    type: NoOptionI18nKeys,
+    type: FormatButtonType,
     handleClick: (i: MarkdownTextArea) => void,
   ) {
-    let iconType: string;
+    let iconType: IconType;
 
     switch (type) {
       case "spoiler": {
@@ -368,7 +432,6 @@ export class MarkdownTextArea extends Component<
     return (
       <button
         className="btn btn-sm btn-link rounded-0 text-muted"
-        data-tippy-content={I18NextService.i18n.t(type)}
         aria-label={I18NextService.i18n.t(type)}
         onClick={e => {
           e.preventDefault();
@@ -382,13 +445,33 @@ export class MarkdownTextArea extends Component<
 
   getSelectedText(): string {
     const textarea = this.textAreaRef.current;
-    if (!textarea) {
-      return "";
-    }
-    const { selectionStart: start, selectionEnd: end } = textarea;
-    return start !== end
-      ? (this.state.content?.substring(start, end) ?? "")
-      : "";
+    return (
+      textarea?.value.substring(
+        textarea.selectionStart,
+        textarea.selectionEnd,
+      ) ?? ""
+    );
+  }
+
+  beforeSelectionEndsWith(chars: string): boolean {
+    const { selectionStart = 0, value = "" } = this.textAreaRef.current ?? {};
+    return value.endsWith(chars, selectionStart);
+  }
+
+  afterSelectionStartsWith(chars: string): boolean {
+    const { selectionEnd = 0, value = "" } = this.textAreaRef.current ?? {};
+    return value.startsWith(chars, selectionEnd);
+  }
+
+  startOfSelectedLines(): number {
+    const { selectionStart = 0, value = "" } = this.textAreaRef.current ?? {};
+    return value.lastIndexOf("\n", selectionStart - 1) + 1;
+  }
+
+  endOfSelectedLines(): number {
+    const { selectionEnd = 0, value = "" } = this.textAreaRef.current ?? {};
+    const end = value.indexOf("\n", selectionEnd);
+    return end < 0 ? value.length : end;
   }
 
   get isDisabled() {
@@ -408,7 +491,7 @@ function handleEmoji(i: MarkdownTextArea, e: EmojiEvent) {
       value = `![${emoji.alt_text}](${emoji.image_url} "emoji ${emoji.shortcode}")`;
     }
   }
-  handleInsertAtCursor(i, value);
+  handleInsertText(i, value);
 }
 
 async function handlePaste(i: MarkdownTextArea, event: ClipboardEvent) {
@@ -433,30 +516,10 @@ function handleUrlPaste(
   url: string,
   event: ClipboardEvent,
 ) {
-  const textarea = i.textAreaRef.current;
-
-  if (textarea) {
-    const { selectionStart, selectionEnd } = textarea;
-
-    // if no selection, just insert url
-    if (selectionStart === selectionEnd) return;
-
+  // if no selection, just insert url
+  if (i.getSelectedText() !== "") {
     event.preventDefault();
-    const selectedText = i.getSelectedText();
-
-    // update textarea content
-    i.setState(({ content }) => ({
-      content: `${
-        content?.substring(0, selectionStart) ?? ""
-      }[${selectedText}](${url})${content?.substring(selectionEnd) ?? ""}`,
-    }));
-    handleSubmitContentChange(i);
-
-    // shift selection 1 to the right
-    textarea.setSelectionRange(
-      selectionStart + 1,
-      selectionStart + 1 + selectedText.length,
-    );
+    handleSimpleSurroundBeforeAfter(i, "[", `](${url})`);
   }
 }
 
@@ -500,76 +563,97 @@ async function handleUploadImages(i: MarkdownTextArea, files: File[]) {
   const filesCopy = [...files];
   while (filesCopy.length > 0 && !errorOccurred) {
     try {
-      await Promise.all(
+      const uploadSingleImageResults = await Promise.all(
         filesCopy.splice(0, concurrentImageUpload).map(async file => {
-          await handleUploadSingleImage(i, file);
-
-          i.setState(({ imageUploadStatus }) => ({
-            imageUploadStatus: {
-              ...(imageUploadStatus as Required<ImageUploadStatus>),
-              uploaded: (imageUploadStatus?.uploaded ?? 0) + 1,
-            },
-          }));
+          return await handleUploadSingleImage(file);
         }),
       );
+
+      // `handleInsertImage` must be called here instead of right after upload
+      // so that the insert order is correct (`Promise.all` preserves order)
+      // Since image uploads in a batch don't always finish in the same order
+      uploadSingleImageResults.forEach(result => {
+        if (typeof result === "undefined") {
+          return;
+        }
+
+        handleInsertImage(i, result.image_url);
+        pictrsDeleteToast(result.filename);
+      });
+
+      i.setState(({ imageUploadStatus }) => ({
+        imageUploadStatus: {
+          ...(imageUploadStatus as Required<ImageUploadStatus>),
+          uploaded:
+            (imageUploadStatus?.uploaded ?? 0) +
+            uploadSingleImageResults.length,
+        },
+      }));
+
+      // Save after each batch of images uploaded
+      handleSubmitContentChange(i);
     } catch {
+      i.setState({ imageUploadStatus: undefined });
       errorOccurred = true;
     }
   }
 }
 
-async function handleUploadSingleImage(i: MarkdownTextArea, image: File) {
+async function handleUploadSingleImage(image: File) {
   const res = await HttpService.client.uploadImage({ image });
   if (res.state === "success") {
-    const imageMarkdown = `![](${res.data.image_url})`;
-    handleInsertAtCursor(i, imageMarkdown);
-
-    pictrsDeleteToast(res.data.filename);
+    return res.data;
   } else if (res.state === "failed") {
-    i.setState({ imageUploadStatus: undefined });
     console.error(res.err.name);
     toast(res.err.name, "danger");
 
     throw res.err;
   }
+  return undefined;
 }
 
-// Insert the given string at the current cursor position. By default the cursor is
-// placed right after the newly inserted text, but this can be changed with
-// `cursorOffset`.
-function handleInsertAtCursor(
+function handleInsertImage(i: MarkdownTextArea, url: string) {
+  handleMoveForwardToLineBreak(i);
+  const imageMarkdown = `\n![](${url})`;
+  const move = -imageMarkdown.length + 3;
+  handleInsertText(i, imageMarkdown, move, move);
+  // Wait for textarea to be enabled
+  setTimeout(() => {
+    i.textAreaRef.current?.focus();
+  });
+}
+
+/**
+ * Inserts text at cursor position, replaces selected text. The cursor moves to
+ * the end of the inserted text. `moveStart` and `moveEnd` move the selection
+ * relative to the new cursor position.
+ */
+function handleInsertText(
   i: MarkdownTextArea,
   text: string,
-  cursorOffset: number = 0,
+  moveStart = 0,
+  moveEnd = 0,
 ) {
   const textarea = i.textAreaRef.current;
-  if (!textarea) {
-    return;
-  }
-  const cursorPosition = textarea.selectionStart;
-
-  i.setState(({ content }) => {
-    const currentContent = content ?? "";
-    return {
-      content:
-        currentContent.slice(0, cursorPosition) +
-        text +
-        currentContent.slice(cursorPosition),
-    };
-  });
-  handleSubmitContentChange(i);
-  // Update cursor position to after the inserted image link
-  setTimeout(() => {
-    textarea.selectionStart = cursorPosition + text.length + cursorOffset;
-    textarea.selectionEnd = cursorPosition + text.length + cursorOffset;
+  if (textarea) {
     textarea.focus();
-    autosize.update(textarea);
-  }, 10);
+    const head = textarea.value.substring(0, textarea.selectionStart);
+    const tail = textarea.value.substring(textarea.selectionEnd);
+    i.setState({ content: head + text + tail });
+    const pos = head.length + text.length;
+    // Note: When end is lower than start, start becomes equal to end.
+    textarea.setSelectionRange(
+      pos + moveStart,
+      pos + moveEnd,
+      textarea.selectionDirection,
+    );
+  }
 }
 
 function handleSubmitContentChange(i: MarkdownTextArea) {
   // Coerces the undefineds to empty strings, for replacing in the DB
   const content = i.state.content ?? "";
+  localStorage.setItem(localStorageKey(i.props.typeAndId), content);
   i.props.onContentChange?.(content);
 }
 
@@ -578,8 +662,15 @@ function handleContentChange(
   event: FormEvent<HTMLTextAreaElement>,
 ) {
   i.setState({ content: event.target.value });
-  localStorage.setItem(LOCAL_STORAGE_KEY, event.target.value);
   handleSubmitContentChange(i);
+  if (
+    event instanceof InputEvent &&
+    (event.inputType === "insertLineBreak" ||
+      /* chromium does this instead of insertLineBreak in some cases */
+      (event.inputType === "insertText" && event.data === null))
+  ) {
+    handleAutoIndent(i);
+  }
 }
 
 // Keybind handler
@@ -589,41 +680,49 @@ function handleKeyBinds(i: MarkdownTextArea, event: KeyboardEvent) {
     switch (event.key) {
       case "k": {
         handleInsertLink(i);
+        event.preventDefault();
         break;
       }
       case "Enter": {
         if (!i.isDisabled) {
           handleSubmit(i, event);
         }
-
+        event.preventDefault();
         break;
       }
       case "b": {
         handleInsertBold(i);
+        event.preventDefault();
         break;
       }
       case "i": {
         handleInsertItalic(i);
+        event.preventDefault();
         break;
       }
       case "e": {
         handleInsertCode(i);
+        event.preventDefault();
         break;
       }
       case "8": {
         handleInsertList(i);
+        event.preventDefault();
         break;
       }
       case "s": {
         handleInsertSpoiler(i);
+        event.preventDefault();
         break;
       }
       case "p": {
         if (i.state.content) handlePreviewToggle(i);
+        event.preventDefault();
         break;
       }
       case ".": {
         handleInsertQuote(i);
+        event.preventDefault();
         break;
       }
     }
@@ -646,50 +745,32 @@ function handleSubmit(i: MarkdownTextArea, event: KeyboardEvent) {
 }
 
 function handleReplyCancel(i: MarkdownTextArea) {
-  localStorage.removeItem(LOCAL_STORAGE_KEY);
+  localStorage.removeItem(localStorageKey(i.props.typeAndId));
   i.props.onReplyCancel?.();
 }
 
 function handleInsertLink(i: MarkdownTextArea) {
-  const textarea = i.textAreaRef.current;
-  if (!textarea) {
-    return;
-  }
-  const start: number = textarea.selectionStart;
-  const end: number = textarea.selectionEnd;
-
-  const content = i.state.content ?? "";
-
-  if (!i.state.content) {
-    i.setState({ content: "" });
-  }
-
-  if (start !== end) {
-    const selectedText = content?.substring(start, end);
-    i.setState({
-      content: `${content?.substring(
-        0,
-        start,
-      )}[${selectedText}]()${content?.substring(end)}`,
-    });
-    textarea.focus();
-    setTimeout(() => (textarea.selectionEnd = end + 3), 10);
+  if (i.getSelectedText()) {
+    handleSimpleSurroundBeforeAfter(i, "[", "]()");
   } else {
-    handleInsertAtCursor(i, "[]()", -3);
+    handleSimpleSurroundBeforeAfter(i, "[](", ")", "");
   }
-  handleSubmitContentChange(i);
 }
 
-function handleSimpleSurround(i: MarkdownTextArea, chars: string) {
-  handleSimpleSurroundBeforeAfter(i, chars, chars);
+function handleSimpleSurround(
+  i: MarkdownTextArea,
+  chars: string,
+  emptyChars = "___",
+) {
+  handleSimpleSurroundBeforeAfter(i, chars, chars, emptyChars);
 }
 
-function handleSimpleBeginningofLine(i: MarkdownTextArea, chars: string) {
-  handleSimpleSurroundBeforeAfter(i, `${chars}`, "", "");
-}
-
-function handleSimpleSurroundEscapeWords(i: MarkdownTextArea, chars: string) {
-  handleSimpleSurroundBeforeAfter(i, chars, chars, "", true);
+function handleSimpleSurroundEscapeWords(
+  i: MarkdownTextArea,
+  chars: string,
+  emptyChars = "___",
+) {
+  handleSimpleSurroundBeforeAfter(i, chars, chars, emptyChars, true);
 }
 
 function handleSimpleSurroundBeforeAfter(
@@ -699,58 +780,90 @@ function handleSimpleSurroundBeforeAfter(
   emptyChars = "___",
   escapeWords = false,
 ) {
-  const content = i.state.content ?? "";
-  if (!i.state.content) {
-    i.setState({ content: "" });
-  }
-
-  const textarea = i.textAreaRef.current;
-  if (!textarea) {
-    return;
-  }
-  const start: number = textarea.selectionStart;
-  const end: number = textarea.selectionEnd;
-
-  let escapeSpaces = 0;
-
-  if (start !== end) {
-    let selectedText = content?.substring(start, end);
-
-    if (escapeWords) {
-      escapeSpaces = (selectedText.match(/ /g) || []).length;
-      selectedText = selectedText.replaceAll(" ", "\\ ");
+  let selected = i.getSelectedText();
+  if (
+    i.beforeSelectionEndsWith(beforeChars) &&
+    i.afterSelectionStartsWith(afterChars)
+  ) {
+    const textarea = i.textAreaRef.current;
+    if (textarea) {
+      textarea.setSelectionRange(
+        textarea.selectionStart - beforeChars.length,
+        textarea.selectionEnd + afterChars.length,
+        textarea.selectionDirection,
+      );
+      if (selected === emptyChars) {
+        handleInsertText(i, "");
+      } else {
+        if (escapeWords && selected) {
+          selected = selected.replaceAll("\\ ", " ");
+        }
+        handleInsertText(i, selected, -selected.length);
+      }
     }
-
-    i.setState({
-      content: `${content?.substring(
-        0,
-        start,
-      )}${beforeChars}${selectedText}${afterChars}${content?.substring(end)}`,
-    });
   } else {
-    i.setState({
-      content: `${content}${beforeChars}${emptyChars}${afterChars}`,
-    });
-  }
-  handleSubmitContentChange(i);
-
-  textarea.focus();
-
-  if (start !== end) {
-    textarea.setSelectionRange(
-      start + beforeChars.length,
-      end + afterChars.length + escapeSpaces,
-    );
-  } else {
-    textarea.setSelectionRange(
-      start + beforeChars.length,
-      end + emptyChars.length + afterChars.length + escapeSpaces,
+    if (escapeWords && selected) {
+      selected = selected.replaceAll(" ", "\\ ");
+    }
+    const newContent = beforeChars + (selected || emptyChars) + afterChars;
+    handleInsertText(
+      i,
+      newContent,
+      -(selected || emptyChars).length - afterChars.length,
+      -afterChars.length,
     );
   }
+}
 
-  setTimeout(() => {
-    autosize.update(textarea);
-  }, 10);
+function handleSimpleIndentLines(
+  i: MarkdownTextArea,
+  prefixForLine: (line: string) => { indent: string; skip: number },
+) {
+  const textarea = i.textAreaRef.current;
+  if (textarea) {
+    const { selectionStart, selectionEnd, selectionDirection } = textarea;
+
+    // Expand selection to full lines.
+    const start = i.startOfSelectedLines();
+    const end = i.endOfSelectedLines();
+    textarea.setSelectionRange(start, end, selectionDirection);
+
+    // Add/remove prefixes
+    const lines = i.getSelectedText().split("\n");
+    const newLines = lines.map(line => {
+      const { indent, skip } = prefixForLine(line);
+      return indent + line.substring(skip);
+    });
+
+    // Replace selected text and restore original selection start/end.
+    const newContent = newLines.join("\n");
+    const firstLineOffset = newLines[0].length - lines[0].length;
+    const startOffset = Math.max(0, firstLineOffset + selectionStart - start);
+    const endOffset = Math.min(0, selectionEnd - end);
+    handleInsertText(
+      i,
+      newContent,
+      -newContent.length + startOffset,
+      endOffset,
+    );
+  }
+}
+
+function handleInsertInitialQuote(i: MarkdownTextArea) {
+  const selectedText = window.getSelection()?.toString();
+  if (selectedText) {
+    handleInsertText(i, selectedText, -selectedText.length);
+    // Not using handleInsertQuote here to avoid undoing indentation levels.
+    handleSimpleIndentLines(i, () => ({ indent: "> ", skip: 0 }));
+  }
+}
+
+function handleMoveForwardToLineBreak(i: MarkdownTextArea) {
+  const textarea = i.textAreaRef.current;
+  if (textarea) {
+    const end = i.endOfSelectedLines();
+    textarea.setSelectionRange(end, end, textarea.selectionDirection);
+  }
 }
 
 function handleInsertBold(i: MarkdownTextArea) {
@@ -758,12 +871,12 @@ function handleInsertBold(i: MarkdownTextArea) {
 }
 
 function handleInsertItalic(i: MarkdownTextArea) {
-  handleSimpleSurround(i, "*");
+  handleSimpleSurround(i, "_", "---");
 }
 
 function handleInsertCode(i: MarkdownTextArea) {
   if (i.getSelectedText().split(/\r*\n/).length > 1) {
-    handleSimpleSurroundBeforeAfter(i, "```\n", "\n```");
+    handleSimpleSurround(i, "\n```\n");
   } else {
     handleSimpleSurround(i, "`");
   }
@@ -774,15 +887,35 @@ function handleInsertStrikethrough(i: MarkdownTextArea) {
 }
 
 function handleInsertList(i: MarkdownTextArea) {
-  handleSimpleBeginningofLine(i, `-${i.getSelectedText() ? " " : ""}`);
-}
-
-function handleInsertQuote(i: MarkdownTextArea) {
-  handleSimpleBeginningofLine(i, ">");
+  const ignoreEmptyLines =
+    i.getSelectedText().includes("\n") && i.getSelectedText().trim();
+  handleSimpleIndentLines(i, (line: string) => {
+    const match = line.match(/^[ ]*[-*+][ ]?/);
+    if (match && line.startsWith(" ".repeat(indentationLevelBreak * 2 - 1))) {
+      return { indent: "", skip: match[0].length };
+    }
+    if (ignoreEmptyLines && !line.trim()) return { indent: "", skip: 0 };
+    // Extend indentation
+    if (match) return { indent: "  ", skip: 0 };
+    // Start new indentation
+    return { indent: " - ", skip: 0 };
+  });
 }
 
 function handleInsertHeader(i: MarkdownTextArea) {
-  handleSimpleBeginningofLine(i, "#");
+  const ignoreEmptyLines =
+    i.getSelectedText().includes("\n") && i.getSelectedText().trim();
+  handleSimpleIndentLines(i, (line: string) => {
+    const match = line.match(/^[#]*#[ ]?/);
+    if (match && match[0].length > indentationLevelBreak) {
+      return { indent: "", skip: match[0].length };
+    }
+    if (ignoreEmptyLines && !line.trim()) return { indent: "", skip: 0 };
+    // Extend indentation
+    if (match) return { indent: "#", skip: 0 };
+    // Start indentation
+    return { indent: "# ", skip: 0 };
+  });
 }
 
 function handleInsertSubscript(i: MarkdownTextArea) {
@@ -799,32 +932,69 @@ function handleInsertSpoiler(i: MarkdownTextArea) {
   handleSimpleSurroundBeforeAfter(i, beforeChars, afterChars);
 }
 
-function handleQuoteInsert(i: MarkdownTextArea) {
-  const textarea = i.textAreaRef.current;
-  const selectedText = window.getSelection()?.toString();
-  let { content } = i.state;
-  if (textarea && selectedText) {
-    const quotedText =
-      selectedText
-        .split("\n")
-        .map(t => `> ${t}`)
-        .join("\n") + "\n\n";
-
-    if (!content) {
-      content = "";
-    } else {
-      content = `${content}\n\n`;
+function handleInsertQuote(i: MarkdownTextArea) {
+  handleSimpleIndentLines(i, (line: string) => {
+    const match = line.match(/^[> ]*[>][ ]?/);
+    if (match && match[0].split(">").length > indentationLevelBreak) {
+      return { indent: "", skip: match[0].length };
     }
+    // Start or extend indentation
+    return { indent: "> ", skip: 0 };
+  });
+}
 
-    i.setState({
-      content: `${content}${quotedText}`,
-    });
-    handleSubmitContentChange(i);
-    // Not sure why this needs a delay
-    setTimeout(() => autosize.update(textarea), 10);
+function handleAutoIndent(i: MarkdownTextArea) {
+  const textarea = i.textAreaRef.current;
+  if (!textarea) {
+    return;
+  }
+
+  const { value, selectionStart } = textarea;
+  // Expects to be called immediately after inserting a linebreak.
+  if (value[selectionStart - 1] !== "\n") {
+    return;
+  }
+  const lastLineBreak = value.lastIndexOf("\n", selectionStart - 2);
+  const lastLine = value.substring(lastLineBreak + 1, selectionStart - 1);
+
+  const match =
+    lastLine.match(listIndentReg) ??
+    lastLine.match(numberListIndentReg) ??
+    lastLine.match(quoteIndentReg) ??
+    lastLine.match(spaceIndentReg);
+
+  if (!match) {
+    i.setState({ lastAutoIndent: "" });
+  } else {
+    const {
+      rest = "",
+      head = "",
+      number = "",
+      token = "",
+      tail = "",
+    } = match.groups ?? {};
+    let { indent = "" } = match.groups ?? {};
+    if (rest) {
+      if (number && token) {
+        indent = `${head}${Number(number) + 1}${token}${tail}`;
+      }
+      handleInsertText(i, indent);
+      i.setState({ lastAutoIndent: indent });
+    } else {
+      // Only an indentation. If it matches the last auto indent, remove it.
+      if (i.state.lastAutoIndent === indent) {
+        textarea.selectionStart -= lastLine.length + 1;
+        handleInsertText(i, "\n");
+        i.setState({ lastAutoIndent: "" });
+      }
+    }
   }
 }
 
+function localStorageKey(typeAndId: TypeAndId): string {
+  return `lemmy-markdown-${typeAndId.type_}-${typeAndId.id ?? "unknown"}`;
+}
+
 export function removeLocalStorageMarkdown() {
-  localStorage.removeItem(LOCAL_STORAGE_KEY);
+  localStorage.clear();
 }

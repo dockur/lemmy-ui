@@ -7,13 +7,13 @@ import {
 } from "lemmy-js-client";
 import { HttpService, I18NextService } from "../../services";
 import { PersonListing } from "../person/person-listing";
-import { tippyMixin } from "../mixins/tippy-mixin";
 import { MomentTime } from "./moment-time";
 import { PictrsImage } from "./pictrs-image";
 import { httpBackendUrl } from "@utils/env";
 import { toast } from "@utils/app";
 import { ResponsiveTableRowHeader, TableHr } from "./tables";
 import classNames from "classnames";
+import { Separator } from "./separators";
 
 interface Props {
   uploads: PagedResponse<LocalImageView>;
@@ -21,7 +21,6 @@ interface Props {
   myUserInfo: MyUserInfo | undefined;
 }
 
-@tippyMixin
 export class MediaUploads extends Component<Props, never> {
   render() {
     const images = this.props.uploads.items;
@@ -73,7 +72,7 @@ export class MediaUploads extends Component<Props, never> {
               <div className={classNames(imageCols, "my-2 my-md-0")}>
                 {this.deleteImageBtn(i.local_image)}
               </div>
-              <hr />
+              <Separator />
             </div>
           </>
         ))}

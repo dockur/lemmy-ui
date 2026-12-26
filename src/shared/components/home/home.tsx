@@ -1,22 +1,21 @@
 import {
-  allRSSUrl,
   commentsToFlatNodes,
   defaultPostListingMode,
+  defaultListingType,
   editComment,
   editPersonNotes,
   editPost,
   enableNsfw,
   handleWarnComment,
   handleWarnPost,
-  localRSSUrl,
   mixedToCommentSortType,
   mixedToPostSortType,
   reportToast,
   setIsoData,
-  showLocal,
-  subscribedRSSUrl,
   updateCommunityBlock,
   updatePersonBlock,
+  WithHead,
+  defaultPostSortType,
 } from "@utils/app";
 import {
   getQueryParams,
@@ -28,8 +27,6 @@ import type { ItemIdAndRes, QueryParams } from "@utils/types";
 import { itemLoading, RouteDataResponse } from "@utils/types";
 import { NoOptionI18nKeys } from "i18next";
 import { Component, InfernoNode } from "inferno";
-import { T } from "inferno-i18next-dess";
-import { Link } from "inferno-router";
 import {
   AddAdmin,
   AddModToCommunity,
@@ -47,7 +44,6 @@ import {
   DeletePost,
   DistinguishComment,
   EditComment,
-  EditPost,
   FeaturePost,
   GetComments,
   CommentView,
@@ -80,9 +76,7 @@ import {
   PaginationCursor,
   CommentId,
   PostId,
-  ModEditPost,
 } from "lemmy-js-client";
-import { relTags } from "@utils/config";
 import { PostOrCommentType, InitialFetchRequest } from "@utils/types";
 import { mdToHtml } from "@utils/markdown";
 import { FirstLoadService, I18NextService } from "../../services";
@@ -93,14 +87,11 @@ import {
   RequestState,
   wrapClient,
 } from "../../services/HttpService";
-import { tippyMixin } from "../mixins/tippy-mixin";
 import { toast } from "@utils/app";
 import { CommentNodes } from "../comment/comment-nodes";
 import { PostOrCommentTypeDropdown } from "../common/post-or-comment-type-dropdown";
-import { HtmlTags } from "../common/html-tags";
+import { htmlTags } from "../common/html-tags";
 import { Icon, Spinner } from "../common/icon";
-import { CommentSortDropdown, PostSortDropdown } from "../common/sort-dropdown";
-import { CommunityLink } from "../community/community-link";
 import { PostListings } from "../post/post-listings";
 import { SiteSidebar } from "./site-sidebar";
 import { PaginatorCursor } from "../common/paginator-cursor";
@@ -115,13 +106,7 @@ import { isBrowser } from "@utils/browser";
 import { DonationDialog } from "./donation-dialog";
 import { nowBoolean } from "@utils/date";
 import { BannedDialog } from "./banned-dialog";
-import { PostListingModeDropdown } from "@components/common/post-listing-mode-dropdown";
-import { MultiCommunityLink } from "@components/multi-community/multi-community-link";
-import { ListingTypeDropdown } from "@components/common/listing-type-dropdown";
-import {
-  ExpandChipCheckbox,
-  FilterChipCheckbox,
-} from "@components/common/filter-chip-checkbox";
+import { ExpandChipCheckbox } from "@components/common/filter-chip-checkbox";
 import {
   ALL_TIME_INTERVAL,
   Interval,
@@ -129,9 +114,12 @@ import {
   intervalToQuery,
   intervalToSeconds,
   secondsToLargestInterval,
-  TimeIntervalFilter,
 } from "@components/common/time-interval-filter";
 import { removeLocalStorageMarkdown } from "@components/common/markdown-textarea";
+import { ListPostsFilterBar } from "@components/common/list-posts-filter-bar";
+import { ListCommentsFilterBar } from "@components/common/list-comments-filter-bar";
+import { Offcanvas } from "@components/common/offcanvas/offcanvas";
+import { SubscriptionList } from "../common/subscription-list";
 
 interface HomeState {
   postsRes: RequestState<PagedResponse<PostView>>;
@@ -140,7 +128,6 @@ interface HomeState {
   editCommentRes: ItemIdAndRes<CommentId, CommentResponse>;
   voteCommentRes: ItemIdAndRes<CommentId, CommentResponse>;
   votePostRes: ItemIdAndRes<PostId, PostResponse>;
-  showSubscribedMobile: boolean;
   showSidebarMobile: boolean;
   subscribedCollapsed: boolean;
   subscribedMultisCollapsed: boolean;
@@ -153,7 +140,7 @@ interface HomeState {
 }
 
 interface HomeProps {
-  listingType?: ListingType;
+  listingType: ListingType;
   postOrCommentType: PostOrCommentType;
   sort: PostSortType | CommentSortType;
   time: Interval;
@@ -167,41 +154,6 @@ type HomeData = RouteDataResponse<{
   postsRes: PagedResponse<PostView>;
   commentsRes: PagedResponse<CommentView>;
 }>;
-
-function getRss(
-  listingType: ListingType,
-  sort: PostSortType,
-  feedToken: string | undefined,
-) {
-  let rss: string | undefined = undefined;
-
-  const queryString = getQueryString({ sort });
-  switch (listingType) {
-    case "all": {
-      rss = allRSSUrl(queryString);
-      break;
-    }
-    case "local": {
-      rss = localRSSUrl(queryString);
-      break;
-    }
-    case "subscribed": {
-      rss = feedToken ? subscribedRSSUrl(feedToken, queryString) : undefined;
-      break;
-    }
-  }
-
-  return (
-    rss && (
-      <>
-        <a href={rss} rel={relTags} title="RSS">
-          <Icon icon="rss" classes="text-muted small" />
-        </a>
-        <link rel="alternate" type="application/atom+xml" href={rss} />
-      </>
-    )
-  );
-}
 
 function getPostOrCommentTypeFromQuery(type?: string): PostOrCommentType {
   return type ? (type as PostOrCommentType) : "post";
@@ -253,7 +205,6 @@ export function getHomeQueryParams(
   myUserInfo?: MyUserInfo,
 ): HomeProps {
   const local_user = myUserInfo?.local_user_view.local_user;
-  const local_site = siteRes.site_view.local_site;
   return getQueryParams<HomeProps, Fallbacks>(
     {
       sort: getSortTypeFromQuery,
@@ -267,11 +218,8 @@ export function getHomeQueryParams(
     },
     source,
     {
-      sort:
-        local_user?.default_post_sort_type ?? local_site.default_post_sort_type,
-      listingType:
-        local_user?.default_listing_type ??
-        local_site.default_post_listing_type,
+      sort: defaultPostSortType(siteRes, myUserInfo),
+      listingType: defaultListingType(siteRes, myUserInfo),
       time:
         secondsToLargestInterval(local_user?.default_post_time_range_seconds) ??
         ALL_TIME_INTERVAL,
@@ -282,7 +230,7 @@ export function getHomeQueryParams(
 }
 
 type HomePathProps = Record<string, never>;
-type HomeRouteProps = RouteComponentProps<HomePathProps> & HomeProps;
+type HomeRouteProps = RouteComponentProps<HomePathProps> & HomeProps & WithHead;
 export type HomeFetchConfig = IRoutePropsWithFetch<
   HomeData,
   HomePathProps,
@@ -290,7 +238,6 @@ export type HomeFetchConfig = IRoutePropsWithFetch<
 >;
 
 @scrollMixin
-@tippyMixin
 export class Home extends Component<HomeRouteProps, HomeState> {
   private isoData = setIsoData<HomeData>(this.context);
   state: HomeState = {
@@ -301,13 +248,15 @@ export class Home extends Component<HomeRouteProps, HomeState> {
     voteCommentRes: { id: 0, res: EMPTY_REQUEST },
     votePostRes: { id: 0, res: EMPTY_REQUEST },
     siteRes: this.isoData.siteRes,
-    showSubscribedMobile: false,
     showSidebarMobile: false,
     subscribedCollapsed: false,
     subscribedMultisCollapsed: false,
     isIsomorphic: false,
     markPageAsReadLoading: false,
-    postListingMode: defaultPostListingMode(this.isoData),
+    postListingMode: defaultPostListingMode(
+      this.isoData.siteRes,
+      this.isoData.myUserInfo,
+    ),
     selectButtonsHidden: true,
   };
 
@@ -426,12 +375,14 @@ export class Home extends Component<HomeRouteProps, HomeState> {
     } = this.state;
     const myUserInfo = this.isoData.myUserInfo;
 
+    htmlTags({
+      head: this.props.head,
+      title: this.documentTitle,
+      context: this.context as RouterContext,
+    });
+
     return (
       <div className="home container-lg">
-        <HtmlTags
-          title={this.documentTitle}
-          context={this.context as RouterContext}
-        />
         {site_setup && (
           <div className="row">
             <div className="col-12 col-md-8 col-lg-9">
@@ -456,7 +407,7 @@ export class Home extends Component<HomeRouteProps, HomeState> {
             </div>
             {/* Only show the sidebar on md or larger */}
             <aside className="d-none d-md-block col-md-4 col-lg-3">
-              {this.mySidebar}
+              {this.sidebarContent}
             </aside>
           </div>
         )}
@@ -464,59 +415,23 @@ export class Home extends Component<HomeRouteProps, HomeState> {
     );
   }
 
-  get hasFollows(): boolean {
-    const mui = this.isoData.myUserInfo;
-    return !!mui && mui.follows.length > 0;
-  }
-
-  get hasMultiFollows(): boolean {
-    const mui = this.isoData.myUserInfo;
-    return !!mui && mui.multi_community_follows.length > 0;
-  }
-
-  get mobileSidebarAndSubscribed() {
-    const {
-      siteRes: {
-        site_view: { local_site, site },
-        admins,
-      },
-      showSubscribedMobile,
-      showSidebarMobile,
-    } = this.state;
+  get mobileSidebarDrawer() {
+    const { showSidebarMobile } = this.state;
 
     return (
       <div className="d-block d-md-none">
-        <div className="row">
-          <div className="col-12">
-            {showSidebarMobile && (
-              <SiteSidebar
-                site={site}
-                admins={admins}
-                localSite={local_site}
-                isMobile
-                myUserInfo={this.isoData.myUserInfo}
-                allLanguages={this.state.siteRes.all_languages}
-                siteLanguages={this.state.siteRes.discussion_languages}
-                activePlugins={this.state.siteRes.active_plugins}
-              />
-            )}
-            {showSubscribedMobile && (
-              <>
-                <div className="card mb-3">
-                  {this.subscribedCommunities(true)}
-                </div>
-                <div className="card mb-3">
-                  {this.subscribedMultiCommunities(true)}
-                </div>
-              </>
-            )}
-          </div>
-        </div>
+        <Offcanvas
+          id="home-sidebar-offcanvas"
+          show={showSidebarMobile}
+          onClose={() => handleShowSidebarMobile(this, false)}
+        >
+          {showSidebarMobile && this.sidebarContent}
+        </Offcanvas>
       </div>
     );
   }
 
-  get mySidebar() {
+  get sidebarContent() {
     const {
       siteRes: {
         site_view: { local_site, site },
@@ -535,153 +450,110 @@ export class Home extends Component<HomeRouteProps, HomeState> {
           siteLanguages={this.state.siteRes.discussion_languages}
           activePlugins={this.state.siteRes.active_plugins}
         />
-        {this.hasFollows && (
-          <div className="accordion">
-            <section id="sidebarSubscribed" className="card mb-3">
-              {this.subscribedCommunities(false)}
-            </section>
-          </div>
-        )}
-        {this.hasMultiFollows && (
-          <div className="accordion">
-            <section id="sidebarSubscribedMultis" className="card mb-3">
-              {this.subscribedMultiCommunities(false)}
-            </section>
-          </div>
-        )}
+        {this.subscribedCommunities}
+        {this.subscribedMultiCommunities}
       </div>
     );
   }
 
-  subscribedCommunities(isMobile = false) {
+  get subscribedCommunities() {
+    const follows = this.isoData.myUserInfo?.follows ?? [];
+    if (!follows.length) {
+      return null;
+    }
+
     const { subscribedCollapsed } = this.state;
+    const headerId = "sidebarSubscribedHeader";
+    const bodyId = "sidebarSubscribedBody";
+    const communities = follows.map(follow => follow.community);
 
     return (
-      <>
-        <header
-          className="card-header d-flex align-items-center"
-          id="sidebarSubscribedHeader"
-        >
-          <h5 className="mb-0 d-inline">
-            <T className="d-inline" i18nKey="subscribed_to_communities">
-              #
-              <Link className="text-body" to="/communities">
-                #
-              </Link>
-            </T>
-          </h5>
-          {!isMobile && (
+      <div className="accordion">
+        <section id="sidebarSubscribed" className="card mb-3">
+          <header className="card-header p-0" id={headerId}>
             <button
               type="button"
-              className="btn btn-sm text-muted"
+              className="btn w-100 d-flex align-items-center justify-content-between text-start px-3 py-2 border-0 text-body"
               onClick={() => handleCollapseSubscribe(this)}
-              aria-label={
-                subscribedCollapsed
-                  ? I18NextService.i18n.t("expand")
-                  : I18NextService.i18n.t("collapse")
-              }
-              data-tippy-content={
-                subscribedCollapsed
-                  ? I18NextService.i18n.t("expand")
-                  : I18NextService.i18n.t("collapse")
-              }
-              aria-expanded="true"
-              aria-controls="sidebarSubscribedBody"
+              aria-expanded={!subscribedCollapsed}
+              aria-controls={bodyId}
             >
+              <h6 className="mb-0">{I18NextService.i18n.t("communities")}</h6>
               <Icon
-                icon={`${subscribedCollapsed ? "plus" : "minus"}-square`}
-                classes="icon-inline"
+                icon={subscribedCollapsed ? "chevrons-down" : "chevrons-up"}
+                classes="icon-inline text-muted flex-shrink-0 ms-2"
               />
             </button>
-          )}
-        </header>
-        {!subscribedCollapsed && (
-          <div
-            id="sidebarSubscribedBody"
-            aria-labelledby="sidebarSubscribedHeader"
-          >
-            <div className="card-body">
-              <ul className="list-inline mb-0">
-                {this.isoData.myUserInfo?.follows.map(cfv => (
-                  <li
-                    key={cfv.community.id}
-                    className="list-inline-item d-inline-block"
-                  >
-                    <CommunityLink
-                      community={cfv.community}
-                      myUserInfo={this.isoData.myUserInfo}
-                      muted={false}
-                    />
-                  </li>
-                ))}
-              </ul>
+          </header>
+          {!subscribedCollapsed && (
+            <div id={bodyId} aria-labelledby={headerId}>
+              <div className="card-body p-2">
+                <SubscriptionList
+                  itemType="community"
+                  items={communities}
+                  myUserInfo={this.isoData.myUserInfo}
+                  manageTo="/communities?listingType=subscribed"
+                  manageLabel={I18NextService.i18n.t("manage_communities")}
+                  shouldUseFirstLetterFallback
+                />
+              </div>
             </div>
-          </div>
-        )}
-      </>
+          )}
+        </section>
+      </div>
     );
   }
 
-  subscribedMultiCommunities(isMobile = false) {
+  get subscribedMultiCommunities() {
+    const multiFollows = this.isoData.myUserInfo?.multi_community_follows ?? [];
+    if (!multiFollows.length) {
+      return null;
+    }
+
     const { subscribedMultisCollapsed } = this.state;
+    const headerId = "sidebarSubscribedMultisHeader";
+    const bodyId = "sidebarSubscribedMultisBody";
+    const multiCommunities = multiFollows.map(follow => follow.multi);
 
     return (
-      <>
-        <header
-          className="card-header d-flex align-items-center"
-          id="sidebarSubscribedMultisHeader"
-        >
-          <h5 className="mb-0 d-inline text-body">
-            {I18NextService.i18n.t("multi_communities")}
-          </h5>
-          {!isMobile && (
+      <div className="accordion">
+        <section id="sidebarSubscribedMultis" className="card mb-3">
+          <header className="card-header p-0" id={headerId}>
             <button
               type="button"
-              className="btn btn-sm text-muted"
+              className="btn w-100 d-flex align-items-center justify-content-between text-start px-3 py-2 border-0 text-body"
               onClick={() => handleCollapseMultisSubscribe(this)}
-              aria-label={
-                subscribedMultisCollapsed
-                  ? I18NextService.i18n.t("expand")
-                  : I18NextService.i18n.t("collapse")
-              }
-              data-tippy-content={
-                subscribedMultisCollapsed
-                  ? I18NextService.i18n.t("expand")
-                  : I18NextService.i18n.t("collapse")
-              }
-              aria-expanded="true"
-              aria-controls="sidebarSubscribedMultisBody"
+              aria-expanded={!subscribedMultisCollapsed}
+              aria-controls={bodyId}
             >
+              <h6 className="mb-0">
+                {I18NextService.i18n.t("multi_communities")}
+              </h6>
               <Icon
-                icon={`${subscribedMultisCollapsed ? "plus" : "minus"}-square`}
-                classes="icon-inline"
+                icon={
+                  subscribedMultisCollapsed ? "chevrons-down" : "chevrons-up"
+                }
+                classes="icon-inline text-muted flex-shrink-0 ms-2"
               />
             </button>
-          )}
-        </header>
-        {!subscribedMultisCollapsed && (
-          <div
-            id="sidebarSubscribedMultisBody"
-            aria-labelledby="sidebarSubscribedMultisHeader"
-          >
-            <div className="card-body">
-              <ul className="list-inline mb-0">
-                {this.isoData.myUserInfo?.multi_community_follows.map(mv => (
-                  <li
-                    key={mv.multi.id}
-                    className="list-inline-item d-inline-block"
-                  >
-                    <MultiCommunityLink
-                      multiCommunity={mv.multi}
-                      myUserInfo={this.isoData.myUserInfo}
-                    />
-                  </li>
-                ))}
-              </ul>
+          </header>
+          {!subscribedMultisCollapsed && (
+            <div id={bodyId} aria-labelledby={headerId}>
+              <div className="card-body p-2">
+                <SubscriptionList
+                  itemType="multiCommunity"
+                  items={multiCommunities}
+                  manageTo="/multi_communities"
+                  manageLabel={I18NextService.i18n.t(
+                    "manage_multi_communities",
+                  )}
+                  shouldUseFirstLetterFallback
+                />
+              </div>
             </div>
-          </div>
-        )}
-      </>
+          )}
+        </section>
+      </div>
     );
   }
 
@@ -721,7 +593,7 @@ export class Home extends Component<HomeRouteProps, HomeState> {
       <div className="main-content-wrapper">
         <div>
           {this.selects}
-          {this.mobileSidebarAndSubscribed}
+          {this.mobileSidebarDrawer}
           {this.listings}
           <div className="row">
             <div className="col">
@@ -787,7 +659,8 @@ export class Home extends Component<HomeRouteProps, HomeState> {
             <PostListings
               posts={posts}
               showCommunity
-              multiCommunity={false}
+              showNoPosts
+              showSubscribe
               showCrossPosts="small"
               showMarkRead="dropdown"
               viewOnly={false}
@@ -804,8 +677,6 @@ export class Home extends Component<HomeRouteProps, HomeState> {
               hideAvatar
               onBlockPerson={form => handleBlockPerson(form, myUserInfo)}
               onBlockCommunity={form => handleBlockCommunity(form, myUserInfo)}
-              onPostEdit={form => handlePostEdit(this, form)}
-              onPostModEdit={form => handlePostModEdit(this, form)}
               onPostVote={form => handlePostVote(this, form)}
               onPostReport={form => handlePostReport(form)}
               onLockPost={form => handleLockPost(this, form)}
@@ -896,83 +767,26 @@ export class Home extends Component<HomeRouteProps, HomeState> {
 
   get selects() {
     const {
-      listingType,
       postOrCommentType,
+      listingType,
       sort,
       time,
       showHidden,
       showRead,
       hidePostsWithMedia,
     } = this.props;
-
-    const { showSubscribedMobile, showSidebarMobile, selectButtonsHidden } =
+    const { siteRes, postListingMode, showSidebarMobile, selectButtonsHidden } =
       this.state;
-    const { myUserInfo } = this.isoData;
+    const myUserInfo = this.isoData.myUserInfo;
 
-    const hideTimeSelect = sort === "new" || sort === "old";
     return (
       <div className="mb-3">
         <div className="row row-cols-auto align-items-center g-1 ">
-          {/* Only show these two selects on mobile */}
-          {this.hasFollows && (
-            <div className="d-block d-md-none col">
-              <ExpandChipCheckbox
-                option="subscribed"
-                isChecked={showSubscribedMobile}
-                onCheck={show => handleShowSubscribedMobile(this, show)}
-              />
-            </div>
-          )}
           <div className="d-block d-md-none col">
             <ExpandChipCheckbox
               option="sidebar"
               isChecked={showSidebarMobile}
               onCheck={show => handleShowSidebarMobile(this, show)}
-            />
-          </div>
-          {this.props.postOrCommentType === "post" ? (
-            <>
-              <div className="col">
-                <PostSortDropdown
-                  currentOption={mixedToPostSortType(sort)}
-                  onSelect={val => handleSortChange(this, val)}
-                  showLabel
-                />
-              </div>
-            </>
-          ) : (
-            <div className="col">
-              <CommentSortDropdown
-                currentOption={mixedToCommentSortType(sort)}
-                onSelect={val => handleCommentSortChange(this, val)}
-                showLabel
-              />
-            </div>
-          )}
-          {/** TODO add show read posts also **/}
-          <div className="col">
-            <ListingTypeDropdown
-              currentOption={
-                listingType ??
-                this.state.siteRes.site_view.local_site
-                  .default_post_listing_type
-              }
-              showLocal={showLocal(this.isoData)}
-              showSubscribed
-              showSuggested={
-                !!this.isoData.siteRes.site_view.local_site
-                  .suggested_multi_community_id
-              }
-              showLabel
-              myUserInfo={myUserInfo}
-              onSelect={val => handleListingTypeChange(this, val)}
-            />
-          </div>
-          <div className="col">
-            <PostListingModeDropdown
-              currentOption={this.state.postListingMode}
-              onSelect={val => handlePostListingModeChange(this, val)}
-              showLabel
             />
           </div>
           <div className="col">
@@ -981,64 +795,56 @@ export class Home extends Component<HomeRouteProps, HomeState> {
               onSelect={val => handlePostOrCommentTypeChange(this, val)}
             />
           </div>
-          {!hideTimeSelect && (
-            <div className="col">
-              <TimeIntervalFilter
-                interval={time}
-                onChange={val => handleTimeChange(this, val)}
-              />
-            </div>
+          {postOrCommentType === "post" && (
+            <ListPostsFilterBar
+              listingType={listingType}
+              listingMode={postListingMode}
+              sort={sort}
+              time={time}
+              siteRes={siteRes}
+              communityView={undefined}
+              communityTagId={undefined}
+              myUserInfo={myUserInfo}
+              showHidden={showHidden || true}
+              showRead={showRead || true}
+              hidePostsWithMedia={hidePostsWithMedia}
+              selectButtonsHidden={selectButtonsHidden}
+              onSortChange={sort => handleSortChange(this, sort)}
+              onListingTypeChange={listingType =>
+                handleListingTypeChange(this, listingType)
+              }
+              onListingModeChange={listingMode =>
+                handlePostListingModeChange(this, listingMode, myUserInfo)
+              }
+              onTimeIntervalChange={time => handleTimeChange(this, time)}
+              onHideSelectButtons={() => handleHideSelectButtons(this)}
+              onShowHiddenChange={hidden =>
+                handleShowHiddenChange(this, hidden)
+              }
+              onHideReadChange={hideRead =>
+                handleHideReadChange(this, hideRead)
+              }
+              onHidePostsWithMediaChange={hidePostsWithMedia =>
+                handleHidePostsWithMediaChange(this, hidePostsWithMedia)
+              }
+              onCommunityTagIdChange={() => {}}
+            />
           )}
-          <div className="col">
-            {getRss(
-              listingType ??
-                this.state.siteRes.site_view.local_site
-                  .default_post_listing_type,
-              sort,
-              this.state.siteRes.my_feed_token,
-            )}
-          </div>
-          {myUserInfo && (
-            <button
-              className="col btn btn-ghost"
-              onClick={_ => handleHideSelectButtons(this)}
-            >
-              <Icon icon={`chevrons-${selectButtonsHidden ? "down" : "up"}`} />
-            </button>
+          {postOrCommentType === "comment" && (
+            <ListCommentsFilterBar
+              listingType={listingType}
+              sort={mixedToCommentSortType(sort)}
+              time={time}
+              siteRes={siteRes}
+              myUserInfo={myUserInfo}
+              onSortChange={sort => handleCommentSortChange(this, sort)}
+              onListingTypeChange={listingType =>
+                handleListingTypeChange(this, listingType)
+              }
+              onTimeIntervalChange={time => handleTimeChange(this, time)}
+            />
           )}
         </div>
-        {postOrCommentType === "post" && myUserInfo && !selectButtonsHidden && (
-          <div className="row row-cols-auto g-3 mt-1">
-            <div className="col mt-0">
-              <FilterChipCheckbox
-                option={"show_hidden_posts"}
-                isChecked={showHidden ?? false}
-                onCheck={hidden => handleShowHiddenChange(this, hidden)}
-              />
-            </div>
-            <div className="col mt-0">
-              <FilterChipCheckbox
-                option={"hide_read_posts"}
-                isChecked={!(showRead ?? false)}
-                onCheck={hideRead => handleHideReadChange(this, hideRead)}
-              />
-            </div>
-            <div
-              className="col mt-0"
-              data-tippy-content={I18NextService.i18n.t(
-                "hide_memes_description",
-              )}
-            >
-              <FilterChipCheckbox
-                option={"hide_memes"}
-                isChecked={hidePostsWithMedia ?? false}
-                onCheck={hidePostsWithMedia =>
-                  handlePostsWithMediaChange(this, hidePostsWithMedia)
-                }
-              />
-            </div>
-          </div>
-        )}
       </div>
     );
   }
@@ -1186,10 +992,6 @@ export class Home extends Component<HomeRouteProps, HomeState> {
   }
 }
 
-function handleShowSubscribedMobile(i: Home, show: boolean) {
-  i.setState({ showSubscribedMobile: show });
-}
-
 function handleShowSidebarMobile(i: Home, show: boolean) {
   i.setState({ showSidebarMobile: show });
 }
@@ -1199,9 +1001,7 @@ function handleCollapseSubscribe(i: Home) {
 }
 
 function handleCollapseMultisSubscribe(i: Home) {
-  i.setState({
-    subscribedMultisCollapsed: !i.state.subscribedMultisCollapsed,
-  });
+  i.setState({ subscribedMultisCollapsed: !i.state.subscribedMultisCollapsed });
 }
 
 function handlePageChange(i: Home, cursor?: PaginationCursor) {
@@ -1227,7 +1027,7 @@ function handleListingTypeChange(i: Home, val: ListingType) {
 async function handlePostListingModeChange(
   i: Home,
   val: PostListingMode,
-  myUserInfo?: MyUserInfo,
+  myUserInfo: MyUserInfo | undefined,
 ) {
   i.setState({ postListingMode: val });
 
@@ -1257,7 +1057,7 @@ function handleHideReadChange(i: Home, hideRead: boolean) {
   });
 }
 
-function handlePostsWithMediaChange(i: Home, hidePostsWithMedia: boolean) {
+function handleHidePostsWithMediaChange(i: Home, hidePostsWithMedia: boolean) {
   i.updateUrl({
     hidePostsWithMedia,
     cursor: undefined,
@@ -1437,18 +1237,6 @@ async function handleCommentVote(i: Home, form: CreateCommentLike) {
   i.setState({ voteCommentRes: { id: form.comment_id, res } });
 
   i.findAndUpdateComment(res);
-}
-
-async function handlePostEdit(i: Home, form: EditPost) {
-  const res = await HttpService.client.editPost(form);
-  i.findAndUpdatePost(res);
-  return res;
-}
-
-async function handlePostModEdit(i: Home, form: ModEditPost) {
-  const res = await HttpService.client.modEditPost(form);
-  i.findAndUpdatePost(res);
-  return res;
 }
 
 async function handlePostVote(i: Home, form: CreatePostLike) {

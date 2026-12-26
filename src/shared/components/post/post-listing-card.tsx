@@ -1,4 +1,3 @@
-import { tippyMixin } from "@components/mixins/tippy-mixin";
 import { mdToHtml } from "@utils/markdown";
 import { isAudio, isImage, isMagnetLink, isVideo } from "@utils/media";
 import {
@@ -70,7 +69,6 @@ type PostListingCardProps = {
   showCrossPosts: ShowCrossPostsType;
   showMarkRead: ShowMarkReadType;
   disableAutoMarkAsRead: boolean;
-  editLoading: boolean;
   notificationRead?: boolean;
   markReadLoading: boolean;
   voteLoading: boolean;
@@ -78,7 +76,7 @@ type PostListingCardProps = {
   mutePersonName: boolean;
   muteCommunityName: boolean;
   hideAvatar: boolean;
-  onEditClick: () => void;
+  onEditClick?: () => void;
   onPostVote: (form: CreatePostLike) => void;
   onPostReport: (form: CreatePostReport) => void;
   onBlockPerson: (form: BlockPerson) => void;
@@ -102,7 +100,6 @@ type PostListingCardProps = {
   onMarkPostAsRead: (form: MarkPostAsRead) => void;
 };
 
-@tippyMixin
 export class PostListingCard extends Component<
   PostListingCardProps,
   PostListingCardState
@@ -129,7 +126,7 @@ export class PostListingCard extends Component<
           })}
         >
           <div className="row mb-1">
-            <div className="col flex-grow-1">
+            <div className="col flex-grow-1 min-w-0">
               <PostCreatedLine
                 postView={p.postView}
                 showCommunity={p.showCommunity}
@@ -151,7 +148,11 @@ export class PostListingCard extends Component<
             <div className="col flex-grow-1">
               <PostName post={p.postView.post} showBody={p.showBody} />
               <div className="small">
-                <UrlLine postView={p.postView} myUserInfo={p.myUserInfo} />
+                <UrlLine
+                  postView={p.postView}
+                  myUserInfo={p.myUserInfo}
+                  includeDot={false}
+                />
                 <span> </span>
                 <PostBadges
                   post={p.postView.post}
@@ -248,9 +249,10 @@ type BodyProps = {
   viewSource: boolean;
 };
 function Body({ viewSource, body, showBody }: BodyProps) {
-  const classes = classNames("my-2 postContent", {
-    "fade-preview": showBody === "preview",
-  });
+  const classes = classNames(
+    "postContent",
+    showBody === "preview" ? "my-1 small lh-sm fade-preview" : "my-2",
+  );
 
   const innerClasses = classNames("col-12-", {
     "card card-body": showBody === "full",

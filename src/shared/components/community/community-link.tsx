@@ -15,6 +15,7 @@ interface CommunityLinkProps {
   muted: boolean;
   hideAvatar?: boolean;
   myUserInfo: MyUserInfo | undefined;
+  className?: string;
 }
 
 export class CommunityLink extends Component<CommunityLinkProps, never> {
@@ -27,9 +28,13 @@ export class CommunityLink extends Component<CommunityLinkProps, never> {
 
     const { link, serverStr } = communityLink(community, this.props.realLink);
 
-    const classes = classNames(`community-link`, {
-      "text-muted": this.props.muted,
-    });
+    const classes = classNames(
+      `community-link`,
+      {
+        "text-muted": this.props.muted,
+      },
+      this.props.className,
+    );
 
     return !this.props.realLink ? (
       <Link title={title} className={classes} to={link}>
@@ -104,7 +109,7 @@ export function CommunitySettingsLink({
   community,
 }: CommunitySettingLinkProps) {
   const classes = classNames(
-    "btn btn-light border-light-subtle d-block mb-2 w-100",
+    "btn btn-sm btn-light border-light-subtle d-block w-100",
     {
       "no-click": community.removed,
     },

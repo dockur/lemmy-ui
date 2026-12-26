@@ -1,4 +1,4 @@
-import { fetchThemeList, setIsoData, showLocal } from "@utils/app";
+import { fetchThemeList, setIsoData, showLocal, WithHead } from "@utils/app";
 import { capitalizeFirstLetter, resourcesSettled } from "@utils/helpers";
 import { scrollMixin } from "../mixins/scroll-mixin";
 import { RouteDataResponse } from "@utils/types";
@@ -19,7 +19,6 @@ import {
   EditOAuthProvider,
   EditSite,
   FederatedInstanceView,
-  GetSiteResponse,
   LemmyHttp,
   ListCustomEmojisResponse,
   LocalImageView,
@@ -27,6 +26,8 @@ import {
   EditTagline,
   PaginationCursor,
   GetFederatedInstancesKind,
+  MyUserInfo,
+  AddAdminResponse,
 } from "lemmy-js-client";
 import { InitialFetchRequest } from "@utils/types";
 import { FirstLoadService, I18NextService } from "../../services";
@@ -38,7 +39,7 @@ import {
   wrapClient,
 } from "../../services/HttpService";
 import { toast } from "@utils/app";
-import { HtmlTags } from "../common/html-tags";
+import { htmlTags } from "../common/html-tags";
 import { Icon, Spinner } from "../common/icon";
 import Tabs from "../common/tabs";
 import { PersonListing } from "../person/person-listing";
@@ -69,6 +70,7 @@ import {
 } from "@components/common/all-or-banned-dropdown";
 import { InstancesKindDropdown } from "@components/common/instances-kind-dropdown";
 import { removeLocalStorageMarkdown } from "@components/common/markdown-textarea";
+import { Separator } from "@components/common/separators";
 
 type AdminSettingsData = RouteDataResponse<{
   usersRes: PagedResponse<LocalUserView>;
@@ -86,7 +88,7 @@ interface AdminSettingsState {
   instancesDomainFilter?: string;
   usersCursor?: PaginationCursor;
   allOrBanned: AllOrBanned;
-  leaveAdminTeamRes: RequestState<GetSiteResponse>;
+  leaveAdminTeamRes: RequestState<AddAdminResponse>;
   showConfirmLeaveAdmin: boolean;
   uploadsRes: RequestState<PagedResponse<LocalImageView>>;
   uploadsCursor?: PaginationCursor;
@@ -99,7 +101,8 @@ interface AdminSettingsState {
 }
 
 type AdminSettingsRouteProps = RouteComponentProps<Record<string, never>> &
-  Record<string, never>;
+  Record<string, never> &
+  WithHead;
 export type AdminSettingsFetchConfig = IRoutePropsWithFetch<
   AdminSettingsData,
   Record<string, never>,
@@ -190,17 +193,18 @@ export class AdminSettings extends Component<
   }
 
   render() {
+    htmlTags({
+      head: this.props.head,
+      title: this.documentTitle,
+      context: this.context as RouterContext,
+    });
     return (
       <div className="admin-settings container">
-        <HtmlTags
-          title={this.documentTitle}
-          context={this.context as RouterContext}
-        />
         <Tabs
           tabs={[
             {
               key: "site",
-              label: I18NextService.i18n.t("site"),
+              label: I18NextService.i18n.t("settings"),
               getNode: isSelected => (
                 <div
                   className={classNames("tab-pane show", {
@@ -215,7 +219,7 @@ export class AdminSettings extends Component<
                   <div className="row justify-content-md-center">
                     <div className="col-12 col-md-6">
                       <SiteForm
-                        showLocal={showLocal(this.isoData)}
+                        showLocal={showLocal(this.isoData.siteRes)}
                         onEdit={form => handleEditSite(this, form)}
                         siteRes={this.isoData.siteRes}
                         themeList={this.state.themeList}
@@ -255,7 +259,7 @@ export class AdminSettings extends Component<
                 >
                   {this.userListTitleAndSelects()}
                   {this.userList()}
-                  <hr />
+                  <Separator />
                   {this.admins()}
                 </div>
               ),
@@ -516,7 +520,7 @@ export class AdminSettings extends Component<
                 <ResponsiveTableRowHeader title={"comments"} />
                 <div className={dataCols}>{admin.person.comment_count}</div>
               </div>
-              <hr key={admin.person.id + "hr"} />
+              <Separator key={admin.person.id + "hr"} />
             </>
           ))}
         </div>
@@ -525,7 +529,7 @@ export class AdminSettings extends Component<
           message={I18NextService.i18n.t("leave_admin_team_confirmation")}
           loadingMessage={I18NextService.i18n.t("leaving_admin_team")}
           onNo={() => handleToggleShowLeaveAdminConfirmation(this)}
-          onYes={() => handleLeaveAdminTeam(this)}
+          onYes={() => handleLeaveAdminTeam(this, this.isoData.myUserInfo)}
           show={this.state.showConfirmLeaveAdmin}
         />
       </>
@@ -632,7 +636,7 @@ export class AdminSettings extends Component<
                     {local_user.person.comment_count}
                   </div>
                 </div>
-                <hr key={local_user.person.id + "hr"} />
+                <Separator key={local_user.person.id + "hr"} />
               </>
             ))}
             <PaginatorCursor
@@ -793,6 +797,7 @@ export class AdminSettings extends Component<
                 <button
                   type="submit"
                   className="btn btn-light border-light-subtle ms-1"
+                  aria-label={I18NextService.i18n.t("search")}
                 >
                   <Icon icon="search" />
                 </button>
@@ -817,14 +822,14 @@ export class AdminSettings extends Component<
               resource={this.state.instancesRes}
               onPageChange={cursor => handleInstancesPageChange(this, cursor)}
             />
-            <hr />
+            <Separator />
             <h1 className="h4 mb-4">
               {I18NextService.i18n.t("block_instance")}
             </h1>
             <InstanceBlockForm
               onCreate={form => handleInstanceBlockCreate(this, form)}
             />
-            <hr />
+            <Separator />
             <h1 className="h4 mb-4">
               {I18NextService.i18n.t("allow_instance")}
             </h1>
@@ -939,17 +944,25 @@ function handleToggleShowLeaveAdminConfirmation(i: AdminSettings) {
   }));
 }
 
-async function handleLeaveAdminTeam(i: AdminSettings) {
-  i.setState({ leaveAdminTeamRes: LOADING_REQUEST });
-  i.setState({
-    leaveAdminTeamRes: await HttpService.client.leaveAdmin(),
-  });
+async function handleLeaveAdminTeam(
+  i: AdminSettings,
+  myUserInfo: MyUserInfo | undefined,
+) {
+  if (myUserInfo) {
+    i.setState({ leaveAdminTeamRes: LOADING_REQUEST });
+    i.setState({
+      leaveAdminTeamRes: await HttpService.client.addAdmin({
+        person_id: myUserInfo.local_user_view.person.id,
+        added: false,
+      }),
+    });
 
-  if (i.state.leaveAdminTeamRes.state === "success") {
-    toast(I18NextService.i18n.t("left_admin_team"));
-    i.setState({ showConfirmLeaveAdmin: false });
-    const context = i.context as RouterContext;
-    context.router.history.replace("/");
+    if (i.state.leaveAdminTeamRes.state === "success") {
+      toast(I18NextService.i18n.t("left_admin_team"));
+      i.setState({ showConfirmLeaveAdmin: false });
+      const context = i.context as RouterContext;
+      context.router.history.replace("/");
+    }
   }
 }
 

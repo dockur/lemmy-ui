@@ -1,4 +1,4 @@
-import { setIsoData, updateMyUserInfo } from "@utils/app";
+import { setIsoData, updateMyUserInfo, WithHead } from "@utils/app";
 import { isBrowser, refreshTheme } from "@utils/browser";
 import { resourcesSettled, validEmail } from "@utils/helpers";
 import { Component, FormEvent, InfernoNode } from "inferno";
@@ -8,7 +8,11 @@ import {
   LoginResponse,
   SiteView,
 } from "lemmy-js-client";
-import { validActorRegexPattern } from "@utils/config";
+import {
+  actorNameMaxLength,
+  actorNameMinLength,
+  validActorRegexPattern,
+} from "@utils/config";
 import { NoOptionI18nKeys } from "i18next";
 import { I18NextService } from "@services/I18NextService";
 import { UserService } from "@services/UserService";
@@ -19,7 +23,7 @@ import {
   RequestState,
 } from "@services/HttpService";
 import { toast } from "@utils/app";
-import { HtmlTags } from "../../common/html-tags";
+import { htmlTags } from "../../common/html-tags";
 import { Icon, Spinner } from "../../common/icon";
 import PasswordInput from "../../common/password-input";
 import { scrollMixin } from "@components/mixins/scroll-mixin";
@@ -51,7 +55,7 @@ interface State {
   captchaPlaying: boolean;
 }
 
-type SignupRouteProps = RouteComponentProps<Record<string, never>>;
+type SignupRouteProps = RouteComponentProps<Record<string, never>> & WithHead;
 export type SignupFetchConfig = IRoutePropsWithFetch<
   RouteData,
   Record<string, never>,
@@ -109,12 +113,13 @@ export class Signup extends Component<SignupRouteProps, State> {
   }
 
   render() {
+    htmlTags({
+      head: this.props.head,
+      title: this.documentTitle,
+      context: this.context as RouterContext,
+    });
     return (
       <div className="home-signup container-lg">
-        <HtmlTags
-          title={this.documentTitle}
-          context={this.context as RouterContext}
-        />
         <div className="row">
           <div className="col-12 col-lg-6 offset-lg-3">
             {this.registerForm()}
@@ -151,7 +156,8 @@ export class Signup extends Component<SignupRouteProps, State> {
               value={this.state.form.username}
               onInput={e => handleRegisterUsernameChange(this, e)}
               required
-              minLength={2}
+              minLength={actorNameMinLength}
+              maxLength={actorNameMaxLength}
               pattern={validActorRegexPattern}
               title={I18NextService.i18n.t("community_reqs")}
             />

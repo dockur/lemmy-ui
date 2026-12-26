@@ -6,7 +6,7 @@ import { PersonListing } from "@components/person/person-listing";
 import { I18NextService } from "@services/index";
 import { linkTarget, setIsoData } from "@utils/app";
 import { relTags, torrentHelpUrl } from "@utils/config";
-import { formatRelativeDate } from "@utils/date";
+import { formatRelativeDate, formatDate } from "@utils/date";
 import { httpFrontendUrl } from "@utils/env";
 import { mdToHtmlInline } from "@utils/markdown";
 import { isMagnetLink, extractMagnetLinkDownloadName } from "@utils/media";
@@ -23,6 +23,8 @@ import { hostname } from "@utils/helpers";
 import { ShowBodyType } from "@utils/types";
 import { CommunityTag } from "@components/community/community-tag";
 import { InfernoNode } from "inferno";
+import { Badge } from "@components/ui/badge";
+import classNames from "classnames";
 
 type PostNameProps = {
   post: Post;
@@ -32,7 +34,12 @@ export function PostName({ post, showBody }: PostNameProps) {
   const url = post.url;
 
   return (
-    <h1 className="post-name h5 d-inline text-break">
+    <h1
+      className={classNames(
+        "post-name d-inline text-break",
+        showBody === "full" ? "h5" : "h6",
+      )}
+    >
       {showBody === "full" ? (
         <a
           className={
@@ -66,42 +73,44 @@ export function PostBadges({ post, tags, allLanguages }: PostBadgesProps) {
         </span>
       ))}
       {post.language_id !== 0 && (
-        <span className="me-1 badge text-bg-light">
-          {allLanguages.find(lang => lang.id === post.language_id)?.name}
-        </span>
+        <Badge
+          className="me-1"
+          text={
+            allLanguages.find(lang => lang.id === post.language_id)?.name ?? ""
+          }
+        />
       )}{" "}
       {post.scheduled_publish_time_at && (
-        <span className="me-1 badge text-bg-light">
-          {I18NextService.i18n.t("publish_in_time", {
+        <Badge
+          className="me-1"
+          tooltip={formatDate(post.scheduled_publish_time_at)}
+          text={I18NextService.i18n.t("publish_in_time", {
             time: formatRelativeDate(post.scheduled_publish_time_at, true),
           })}
-        </span>
+        />
       )}
       {post.removed && (
-        <small className="me-2 badge text-bg-light">
-          {I18NextService.i18n.t("removed")}
-        </small>
+        <Badge className="me-2" text={I18NextService.i18n.t("removed")} />
       )}
       {post.deleted && (
         <small
-          className="unselectable pointer me-2 text-muted fst-italic"
-          data-tippy-content={I18NextService.i18n.t("deleted")}
+          className="unselectable pointer me-2 text-muted fst-italic hint--bottom"
+          aria-label={I18NextService.i18n.t("post_deleted")}
         >
           <Icon icon="trash" classes="icon-inline text-danger" />
         </small>
       )}
       {post.locked && (
         <small
-          className="unselectable pointer me-2 text-muted fst-italic"
-          data-tippy-content={I18NextService.i18n.t("locked")}
+          className="unselectable pointer me-2 text-muted fst-italic hint--bottom"
+          aria-label={I18NextService.i18n.t("locked")}
         >
           <Icon icon="lock" classes="icon-inline text-danger" />
         </small>
       )}
       {post.featured_community && (
         <small
-          className="unselectable pointer me-2 text-muted fst-italic"
-          data-tippy-content={I18NextService.i18n.t("featured_in_community")}
+          className="unselectable pointer me-2 text-muted fst-italic hint--bottom"
           aria-label={I18NextService.i18n.t("featured_in_community")}
         >
           <Icon icon="pin" classes="icon-inline text-primary" />
@@ -109,17 +118,14 @@ export function PostBadges({ post, tags, allLanguages }: PostBadgesProps) {
       )}
       {post.featured_local && (
         <small
-          className="unselectable pointer me-2 text-muted fst-italic"
-          data-tippy-content={I18NextService.i18n.t("featured_in_local")}
+          className="unselectable pointer me-2 text-muted fst-italic hint--bottom"
           aria-label={I18NextService.i18n.t("featured_in_local")}
         >
           <Icon icon="pin" classes="icon-inline text-secondary" />
         </small>
       )}
       {post.nsfw && (
-        <small className="badge text-bg-danger">
-          {I18NextService.i18n.t("nsfw")}
-        </small>
+        <Badge variant="danger" text={I18NextService.i18n.t("nsfw")} />
       )}
     </span>
   );
@@ -158,9 +164,7 @@ export function PostCreatedLine({
             myUserInfo={myUserInfo}
             muted={muteCommunityName}
           />
-          <span className="mx-1 small text-muted">
-            {I18NextService.i18n.t("by")}
-          </span>
+          <span className="mx-1 text-muted">{I18NextService.i18n.t("by")}</span>
         </>
       )}
       <PersonListing
@@ -188,10 +192,7 @@ export function PostCreatedLine({
         />
       )}
       {showUrlLine && postView.post.url && (
-        <>
-          {" · "}
-          <UrlLine postView={postView} myUserInfo={myUserInfo} />
-        </>
+        <UrlLine postView={postView} myUserInfo={myUserInfo} includeDot />
       )}
       {showPublishedTime && (
         <>
@@ -239,9 +240,10 @@ function PostLink({ post }: PostLinkProps) {
 type UrlLineProps = {
   postView: PostView;
   myUserInfo: MyUserInfo | undefined;
+  includeDot: boolean;
 };
 export function UrlLine(
-  { postView, myUserInfo }: UrlLineProps,
+  { postView, myUserInfo, includeDot }: UrlLineProps,
   context: object,
 ): InfernoNode | void {
   const post = postView.post;
@@ -262,6 +264,7 @@ export function UrlLine(
         url &&
         !localUrl && (
           <>
+            {includeDot && " · "}
             <a
               className="fst-italic text-body link-opacity-75 link-opacity-100-hover overflow-wrap-anywhere"
               href={url}

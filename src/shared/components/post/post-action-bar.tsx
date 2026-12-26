@@ -6,9 +6,10 @@ import { I18NextService } from "@services/index";
 import {
   postIsInteractable,
   setIsoData,
+  toast,
   userNotLoggedInOrBanned,
 } from "@utils/app";
-import { share } from "@utils/browser";
+import { isBrowser, share } from "@utils/browser";
 import { futureDaysToUnixTime } from "@utils/date";
 import { httpFrontendUrl } from "@utils/env";
 import { unreadCommentsCount } from "@utils/helpers";
@@ -46,6 +47,7 @@ import {
   TransferCommunity,
   CreatePostWarning,
 } from "lemmy-js-client";
+import { Badge } from "@components/ui/badge";
 
 type PostActionBarProps = {
   postView: PostView;
@@ -62,7 +64,7 @@ type PostActionBarProps = {
   onScrollIntoCommentsClick: (e: MouseEvent) => void;
   onViewSource: () => void;
   onMarkPostAsRead: (form: MarkPostAsRead) => void;
-  onEditClick: () => void;
+  onEditClick?: () => void;
   onPostReport: (form: CreatePostReport) => void;
   onBlockPerson: (form: BlockPerson) => void;
   onBlockCommunity: (form: BlockCommunity) => void;
@@ -102,7 +104,7 @@ export function PostActionBar(props: PostActionBarProps, context: object) {
   const { id } = postView.post;
 
   return (
-    <div className="row row-cols-auto align-items-center g-3 justify-content-end justify-content-md-start">
+    <div className="row row-cols-auto align-items-center g-2 justify-content-end justify-content-md-start">
       {showMarkRead === "main_bar" && (
         <div className="col">
           <PostMarkReadButton
@@ -171,6 +173,12 @@ export function PostActionBar(props: PostActionBarProps, context: object) {
             handleShare(props.postView.post, setIsoData(context))
           }
           onMarkPostAsRead={() => handleMarkPostAsRead(props)}
+          onCopyMarkdownLink={() =>
+            handleCopyMarkdownLink(props.postView.post, setIsoData(context))
+          }
+          onCopyEmbedLink={() =>
+            handleCopyEmbedLink(props.postView.post, setIsoData(context))
+          }
         />
       </div>
     </div>
@@ -204,7 +212,7 @@ export function CommentsButton({
       })}
       title={title}
       to={`/post/${postView.post.id}?scrollToComments=true`}
-      data-tippy-content={title}
+      aria-label={title}
       onClick={onScrollIntoCommentsClick}
     >
       {type_ === "icon" && <Icon icon="message-square" classes="me-1" inline />}
@@ -216,7 +224,7 @@ export function CommentsButton({
         </span>
       )}
       {unreadCount && type_ === "icon" && (
-        <span className="ms-2 badge text-bg-light">+{unreadCount}</span>
+        <Badge className="ms-2" text={`+${unreadCount}`} />
       )}
     </Link>
   );
@@ -236,13 +244,8 @@ function PostMarkReadButton({
 }: PostMarkReadButtonProps) {
   return (
     <button
-      className="btn btn-sm border-light-subtle btn-animate text-muted"
+      className="btn btn-sm border-light-subtle btn-animate text-muted hint--bottom"
       onClick={() => onMarkRead({ post_id: post.id, read: !read })}
-      data-tippy-content={
-        read
-          ? I18NextService.i18n.t("mark_as_unread")
-          : I18NextService.i18n.t("mark_as_read")
-      }
       aria-label={
         read
           ? I18NextService.i18n.t("mark_as_unread")
@@ -302,7 +305,9 @@ function crossPostBody(
     if (post.creator_id === myUserInfo?.local_user_view?.person?.id) {
       bodyOut = body;
     } else {
-      bodyOut = `${I18NextService.i18n.t("cross_posted_from_url", { ap_id: post.ap_id })}
+      bodyOut = `${I18NextService.i18n.t("cross_posted_from_url", {
+        ap_id: post.ap_id,
+      })}
       \n\n${body.replace(/^/gm, "> ")}`;
     }
   } else {
@@ -330,6 +335,30 @@ function handleMarkPostAsRead(props: PostActionBarProps) {
     post_id: props.postView.post.id,
     read,
   });
+}
+
+async function handleCopyMarkdownLink(
+  post: Post,
+  isoData: IsoDataOptionalSite,
+) {
+  if (isBrowser()) {
+    const { name, id } = post;
+
+    const postUrl = httpFrontendUrl(`/post/${id}`, isoData);
+    const markdownLinkCode = `[${name}](${postUrl})`;
+
+    await navigator.clipboard.writeText(markdownLinkCode);
+    toast(I18NextService.i18n.t("markdown_link_copied"));
+  }
+}
+
+async function handleCopyEmbedLink(post: Post, isoData: IsoDataOptionalSite) {
+  if (isBrowser()) {
+    const embedUrl = httpFrontendUrl(`/embed/post/${post.id}`, isoData);
+    const iframeCode = `<iframe src="${embedUrl}" style="border: none; width: 100%; max-width: 640px;" height="400" loading="lazy"></iframe>`;
+    await navigator.clipboard.writeText(iframeCode);
+    toast(I18NextService.i18n.t("embed_link_copied"));
+  }
 }
 
 function handleReport(i: PostActionBarProps, reason: string) {

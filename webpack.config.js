@@ -66,6 +66,7 @@ module.exports = (env, argv) => {
       extensions: [".js", ".jsx", ".ts", ".tsx"],
       alias: {
         "@": resolve(__dirname, "src/"),
+        "@constants": resolve(__dirname, "src/shared/constants/"),
         "@utils": resolve(__dirname, "src/shared/utils/"),
         "@services/*": resolve(__dirname, "src/shared/services/*"),
         "@components/*": resolve(__dirname, "src/shared/components/*"),
@@ -123,7 +124,7 @@ module.exports = (env, argv) => {
       chunkLoading: false, // everything bundled
     },
     target: "node",
-    externals: [nodeExternals(), "inferno-helmet"],
+    externals: [nodeExternals()],
     plugins: [...base.plugins],
   };
 

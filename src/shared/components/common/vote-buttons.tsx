@@ -14,8 +14,7 @@ import {
 } from "lemmy-js-client";
 import { PostOrCommentType } from "@utils/types";
 import { I18NextService } from "../../services";
-import { Icon, Spinner } from "../common/icon";
-import { tippyMixin } from "../mixins/tippy-mixin";
+import { Icon, IconType, Spinner } from "../common/icon";
 import classNames from "classnames";
 
 const UPVOTE_PCT_THRESHOLD = 90;
@@ -118,7 +117,7 @@ function enableUpvotes(
   }
 }
 
-function tippy(
+function tooltipText(
   localUser: LocalUser | undefined,
   community: Community,
   myUserInfo: MyUserInfo | undefined,
@@ -134,7 +133,7 @@ function tippy(
     });
 
   const pct = calculateUpvotePct(counts.upvotes, counts.downvotes);
-  const pctStr = `${pct.toFixed(0)}%`;
+  const pctStr = `${pct.toFixed(0)}`;
 
   const upvotePctStr =
     showPercentage(localUser, community, myUserInfo, type) &&
@@ -196,7 +195,6 @@ function handleDownvote(i: VoteButtons | VoteButtonsCompact) {
   }
 }
 
-@tippyMixin
 export class VoteButtonsCompact extends Component<
   VoteButtonsProps,
   VoteButtonsState
@@ -257,14 +255,6 @@ export class VoteButtonsCompact extends Component<
                     ? "text-primary"
                     : "text-muted"
                 }`}
-                data-tippy-content={tippy(
-                  localUser,
-                  community,
-                  myUserInfo,
-                  subject,
-                  voteContentType,
-                  creator_id,
-                )}
                 disabled={this.props.disabled || this.props.loading}
                 onClick={() => handleUpvote(this)}
                 aria-label={I18NextService.i18n.t("upvote")}
@@ -293,14 +283,6 @@ export class VoteButtonsCompact extends Component<
                 }`}
                 disabled={this.props.disabled || this.props.loading}
                 onClick={() => handleDownvote(this)}
-                data-tippy-content={tippy(
-                  localUser,
-                  community,
-                  myUserInfo,
-                  subject,
-                  voteContentType,
-                  creator_id,
-                )}
                 aria-label={I18NextService.i18n.t("downvote")}
                 aria-pressed={this.props.myVoteIsUpvote === false}
               >
@@ -326,7 +308,6 @@ export class VoteButtonsCompact extends Component<
   }
 }
 
-@tippyMixin
 export class VoteButtons extends Component<VoteButtonsProps, VoteButtonsState> {
   render() {
     const localUser = this.props.myUserInfo?.local_user_view.local_user;
@@ -337,6 +318,18 @@ export class VoteButtons extends Component<VoteButtonsProps, VoteButtonsState> {
       voteContentType,
       subject: { creator_id },
     } = this.props;
+
+    // For the post-listing view type, show the score either if showScore is true, or showUpvotes is true
+    const showScore_ = showScore(localUser);
+    const showUpvotes_ = showUpvotes(
+      localUser,
+      community,
+      myUserInfo,
+      voteContentType,
+    );
+
+    const showScores = showScore_ || showUpvotes_;
+
     return (
       <div className="vote-bar small text-center">
         {enableUpvotes(community, myUserInfo, voteContentType) && (
@@ -347,7 +340,7 @@ export class VoteButtons extends Component<VoteButtonsProps, VoteButtonsState> {
             }`}
             disabled={this.props.disabled || this.props.loading}
             onClick={() => handleUpvote(this)}
-            data-tippy-content={tippy(
+            data-hint={tooltipText(
               localUser,
               community,
               myUserInfo,
@@ -361,22 +354,25 @@ export class VoteButtons extends Component<VoteButtonsProps, VoteButtonsState> {
             <Icon icon="arrow-up1" classes="upvote" />
           </button>
         )}
-        {showScore(localUser) ? (
-          <div
-            className="unselectable pointer text-muted post-score"
-            data-tippy-content={tippy(
-              localUser,
-              community,
-              myUserInfo,
-              subject,
-              voteContentType,
-              creator_id,
-            )}
-          >
+        {showScores ? (
+          <div className="text-muted post-score">
             {this.props.loading ? (
               <Spinner />
             ) : (
-              numToSI(this.props.subject.score)
+              <span
+                className="hint--right"
+
+                data-hint={tooltipText(
+                  localUser,
+                  community,
+                  myUserInfo,
+                  subject,
+                  voteContentType,
+                  creator_id,
+                )}
+              >
+                {numToSI(this.props.subject.score)}
+              </span>
             )}
           </div>
         ) : (
@@ -390,14 +386,6 @@ export class VoteButtons extends Component<VoteButtonsProps, VoteButtonsState> {
             }`}
             disabled={this.props.disabled || this.props.loading}
             onClick={() => handleDownvote(this)}
-            data-tippy-content={tippy(
-              localUser,
-              community,
-              myUserInfo,
-              subject,
-              voteContentType,
-              creator_id,
-            )}
             aria-label={I18NextService.i18n.t("downvote")}
             aria-pressed={this.props.myVoteIsUpvote === false}
           >
@@ -416,7 +404,7 @@ type ScoreProps = {
 function Score({ myVoteIsUpvote, score }: ScoreProps) {
   const scoreStr = numToSI(score);
 
-  const scoreTippy = I18NextService.i18n.t("number_of_points", {
+  const scoreTooltip = I18NextService.i18n.t("number_of_points", {
     count: Number(score),
     formattedCount: scoreStr,
   });
@@ -424,11 +412,10 @@ function Score({ myVoteIsUpvote, score }: ScoreProps) {
   return (
     <button
       className={classNames(
-        "btn btn-sm border-light-subtle py-0",
+        "btn btn-sm border-light-subtle py-0 hint--right",
         scoreColor(myVoteIsUpvote),
       )}
-      aria-label={scoreTippy}
-      data-tippy-content={scoreTippy}
+      aria-label={scoreTooltip}
       disabled
     >
       <ScoreIcon score={score} />
@@ -447,7 +434,7 @@ function UpvotePct(props: UpvotePctProps) {
 
   const thresholdCheck = pct < UPVOTE_PCT_THRESHOLD;
 
-  const upvotesPctTippy = I18NextService.i18n.t("upvote_percentage", {
+  const upvotesPctTooltip = I18NextService.i18n.t("upvote_percentage", {
     count: pct,
     formattedCount: pctStr,
   });
@@ -455,9 +442,8 @@ function UpvotePct(props: UpvotePctProps) {
   return (
     thresholdCheck && (
       <button
-        className={"btn btn-sm border-light-subtle py-0"}
-        aria-label={upvotesPctTippy}
-        data-tippy-content={upvotesPctTippy}
+        className={"btn btn-sm border-light-subtle py-0 hint--right"}
+        aria-label={upvotesPctTooltip}
         disabled
       >
         {pctStr}
@@ -483,7 +469,7 @@ type ScoreIconProps = {
  * Show a heart or a frowning face depending on the vote score.
  **/
 function ScoreIcon({ score }: ScoreIconProps): InfernoNode {
-  let icon: string;
+  let icon: IconType;
 
   if (score >= 0) {
     icon = "heart";

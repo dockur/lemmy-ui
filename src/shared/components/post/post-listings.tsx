@@ -12,7 +12,6 @@ import {
   CreatePostReport,
   CreatePostWarning,
   DeletePost,
-  EditPost,
   FeaturePost,
   HidePost,
   Language,
@@ -20,7 +19,6 @@ import {
   LocalSite,
   LockPost,
   MarkPostAsRead,
-  ModEditPost,
   MyUserInfo,
   NotePerson,
   PersonView,
@@ -36,13 +34,15 @@ import {
 import { I18NextService } from "../../services";
 import { PostListing } from "./post-listing";
 import { ShowCrossPostsType, ShowMarkReadType } from "@utils/types";
+import { Separator } from "@components/common/separators";
 
 interface PostListingsProps {
   posts: PostView[];
   allLanguages: Language[];
   siteLanguages: LanguageId[];
   showCommunity: boolean;
-  multiCommunity: boolean;
+  showNoPosts: boolean;
+  showSubscribe: boolean;
   showCrossPosts: ShowCrossPostsType;
   showMarkRead: ShowMarkReadType;
   enableNsfw: boolean;
@@ -56,8 +56,6 @@ interface PostListingsProps {
   mutePersonName: boolean;
   muteCommunityName: boolean;
   hideAvatar: boolean;
-  onPostEdit: (form: EditPost) => void;
-  onPostModEdit: (form: ModEditPost) => void;
   onPostVote: (form: CreatePostLike) => void;
   onPostReport: (form: CreatePostReport) => void;
   onBlockPerson: (form: BlockPerson) => void;
@@ -94,7 +92,14 @@ export class PostListings extends Component<PostListingsProps, never> {
     return (
       <div className="post-listings">
         {this.posts.length > 0 ? (
-          <div className="row post-listings-grid">
+          <div
+            key={this.props.postListingMode}
+            className={
+              this.props.postListingMode !== "list"
+                ? "row post-listings-grid"
+                : "row"
+            }
+          >
             {this.posts.map((postView, idx) => (
               <div className={postListingModeCols(this.props.postListingMode)}>
                 <PostListing
@@ -107,7 +112,6 @@ export class PostListings extends Component<PostListingsProps, never> {
                   viewOnly={this.props.viewOnly}
                   allLanguages={this.props.allLanguages}
                   siteLanguages={this.props.siteLanguages}
-                  communityTags={[]}
                   myUserInfo={this.props.myUserInfo}
                   localSite={this.props.localSite}
                   admins={this.props.admins}
@@ -115,14 +119,11 @@ export class PostListings extends Component<PostListingsProps, never> {
                   hideImage={false}
                   topBorder={false}
                   disableAutoMarkAsRead={false}
-                  editLoading={false}
                   markReadLoading={false}
                   voteLoading={this.props.voteLoading === postView.post.id}
                   mutePersonName={this.props.mutePersonName}
                   muteCommunityName={this.props.muteCommunityName}
                   hideAvatar={this.props.hideAvatar}
-                  onPostEdit={this.props.onPostEdit}
-                  onPostModEdit={this.props.onPostModEdit}
                   onPostVote={this.props.onPostVote}
                   onPostReport={this.props.onPostReport}
                   onBlockPerson={this.props.onBlockPerson}
@@ -149,14 +150,16 @@ export class PostListings extends Component<PostListingsProps, never> {
                     this.props.onScrollIntoCommentsClick
                   }
                 />
-                {idx + 1 !== this.posts.length && <hr className="my-2" />}
+                {idx + 1 !== this.posts.length && <Separator classes="my-2" />}
               </div>
             ))}
           </div>
         ) : (
           <>
-            <div>{I18NextService.i18n.t("no_posts")}</div>
-            {this.props.showCommunity && !this.props.multiCommunity && (
+            {this.props.showNoPosts && (
+              <div>{I18NextService.i18n.t("no_posts")}</div>
+            )}
+            {this.props.showSubscribe && (
               <T i18nKey="subscribe_to_communities">
                 #<Link to="/communities">#</Link>
               </T>

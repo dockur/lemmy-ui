@@ -10,6 +10,7 @@ import {
   setIsoData,
   updateCommunityBlock,
   updatePersonBlock,
+  WithHead,
 } from "@utils/app";
 import {
   getQueryParams,
@@ -33,7 +34,6 @@ import {
   CreatePostLike,
   CreatePostReport,
   DeletePost,
-  EditPost,
   FeaturePost,
   GetPosts,
   PagedResponse,
@@ -60,7 +60,6 @@ import {
   MultiCommunityResponse,
   PaginationCursor,
   PostId,
-  ModEditPost,
 } from "lemmy-js-client";
 import { relTags } from "@utils/config";
 import { InitialFetchRequest } from "@utils/types";
@@ -72,9 +71,8 @@ import {
   RequestState,
   wrapClient,
 } from "../../services/HttpService";
-import { tippyMixin } from "../mixins/tippy-mixin";
 import { toast } from "@utils/app";
-import { HtmlTags } from "../common/html-tags";
+import { htmlTags } from "../common/html-tags";
 import { Icon, Spinner } from "../common/icon";
 import { PostSortDropdown } from "../common/sort-dropdown";
 import { PostListings } from "../post/post-listings";
@@ -168,7 +166,7 @@ function getShowHiddenFromQuery(hidden: string | undefined): boolean {
 }
 
 type PathProps = { name: string };
-type RouteProps = RouteComponentProps<PathProps> & Props;
+type RouteProps = RouteComponentProps<PathProps> & Props & WithHead;
 export type MultiCommunityFetchConfig = IRoutePropsWithFetch<
   MultiCommunityData,
   PathProps,
@@ -176,7 +174,6 @@ export type MultiCommunityFetchConfig = IRoutePropsWithFetch<
 >;
 
 @scrollMixin
-@tippyMixin
 export class MultiCommunity extends Component<RouteProps, State> {
   private isoData = setIsoData<MultiCommunityData>(this.context);
   state: State = {
@@ -188,7 +185,10 @@ export class MultiCommunity extends Component<RouteProps, State> {
     showSidebarMobile: false,
     isIsomorphic: false,
     markPageAsReadLoading: false,
-    postListingMode: defaultPostListingMode(this.isoData),
+    postListingMode: defaultPostListingMode(
+      this.isoData.siteRes,
+      this.isoData.myUserInfo,
+    ),
     selectButtonsHidden: true,
   };
   private readonly mainContentRef: RefObject<HTMLDivElement>;
@@ -304,17 +304,17 @@ export class MultiCommunity extends Component<RouteProps, State> {
     const res =
       this.state.multiCommunityRes.state === "success" &&
       this.state.multiCommunityRes.data;
+    if (res) {
+      htmlTags({
+        head: this.props.head,
+        title: this.documentTitle,
+        context: this.context as RouterContext,
+        canonicalPath: res.multi_community_view.multi.ap_id,
+        description: res.multi_community_view.multi.summary,
+      });
+    }
     return (
       <>
-        {res && (
-          <HtmlTags
-            title={this.documentTitle}
-            context={this.context as RouterContext}
-            canonicalPath={res.multi_community_view.multi.ap_id}
-            description={res.multi_community_view.multi.summary}
-          />
-        )}
-
         {this.multiCommunityInfo()}
         <div className="d-block d-md-none">
           <button
@@ -442,7 +442,8 @@ export class MultiCommunity extends Component<RouteProps, State> {
             posts={this.state.postsRes.data.items}
             showCrossPosts="small"
             showCommunity
-            multiCommunity
+            showNoPosts
+            showSubscribe={false}
             viewOnly={false}
             postListingMode={this.state.postListingMode}
             showMarkRead="dropdown"
@@ -459,8 +460,6 @@ export class MultiCommunity extends Component<RouteProps, State> {
             voteLoading={itemLoading(this.state.votePostRes)}
             onBlockPerson={form => handleBlockPerson(form, myUserInfo)}
             onBlockCommunity={form => handleBlockCommunity(form, myUserInfo)}
-            onPostEdit={form => handlePostEdit(this, form)}
-            onPostModEdit={form => handlePostModEdit(this, form)}
             onPostVote={form => handlePostVote(this, form)}
             onPostReport={form => handlePostReport(form)}
             onLockPost={form => handleLockPost(this, form)}
@@ -577,6 +576,9 @@ export class MultiCommunity extends Component<RouteProps, State> {
         {myUserInfo && (
           <button
             className="col btn btn-ghost"
+            aria-label={I18NextService.i18n.t(
+              selectButtonsHidden ? "expand" : "collapse",
+            )}
             onClick={_ => handleHideSelectButtons(this)}
           >
             <Icon icon={`chevrons-${selectButtonsHidden ? "down" : "up"}`} />
@@ -716,18 +718,6 @@ async function handleMarkPostAsRead(
       return { postsRes: s.postsRes };
     });
   }
-}
-
-async function handlePostEdit(i: MultiCommunity, form: EditPost) {
-  const res = await HttpService.client.editPost(form);
-  findAndUpdatePost(i, res);
-  return res;
-}
-
-async function handlePostModEdit(i: MultiCommunity, form: ModEditPost) {
-  const res = await HttpService.client.modEditPost(form);
-  findAndUpdatePost(i, res);
-  return res;
 }
 
 async function handlePostVote(i: MultiCommunity, form: CreatePostLike) {

@@ -9,8 +9,14 @@ import {
 } from "lemmy-js-client";
 import { I18NextService } from "../../services";
 import { Icon, Spinner } from "../common/icon";
-import { tippyMixin } from "../mixins/tippy-mixin";
-import { validActorRegexPattern } from "@utils/config";
+import {
+  actorNameMaxLength,
+  actorNameMinLength,
+  displayNameMaxLength,
+  displayNameMinLength,
+  summaryMaxLength,
+  validActorRegexPattern,
+} from "@utils/config";
 
 interface Props {
   multiCommunityView?: MultiCommunityView; // If a multi-community is given, that means this is an edit
@@ -32,7 +38,6 @@ interface State {
   submitted: boolean;
 }
 
-@tippyMixin
 export class MultiCommunityForm extends Component<Props, State> {
   state: State = {
     form: this.initForm(),
@@ -76,8 +81,8 @@ export class MultiCommunityForm extends Component<Props, State> {
             >
               {I18NextService.i18n.t("name")}
               <span
-                className="position-absolute pointer unselectable ms-2 text-muted"
-                data-tippy-content={I18NextService.i18n.t("name_explain")}
+                className="position-absolute pointer unselectable ms-2 text-muted hint--bottom"
+                aria-label={I18NextService.i18n.t("name_explain")}
               >
                 <Icon icon="help-circle" classes="icon-inline" />
               </span>
@@ -90,7 +95,8 @@ export class MultiCommunityForm extends Component<Props, State> {
                 value={this.state.form.name}
                 onInput={e => handleNameChange(this, e)}
                 required
-                minLength={2}
+                minLength={actorNameMinLength}
+                maxLength={actorNameMaxLength}
                 pattern={validActorRegexPattern}
                 title={I18NextService.i18n.t("community_reqs")}
               />
@@ -104,8 +110,8 @@ export class MultiCommunityForm extends Component<Props, State> {
           >
             {I18NextService.i18n.t("display_name")}
             <span
-              className="position-absolute pointer unselectable ms-2 text-muted"
-              data-tippy-content={I18NextService.i18n.t("display_name_explain")}
+              className="position-absolute pointer unselectable ms-2 text-muted hint--bottom"
+              aria-label={I18NextService.i18n.t("display_name_explain")}
             >
               <Icon icon="help-circle" classes="icon-inline" />
             </span>
@@ -117,8 +123,8 @@ export class MultiCommunityForm extends Component<Props, State> {
               value={this.state.form.title}
               onInput={e => handleTitleChange(this, e)}
               className="form-control"
-              minLength={3}
-              maxLength={100}
+              minLength={displayNameMinLength}
+              maxLength={displayNameMaxLength}
             />
           </div>
           <label
@@ -134,7 +140,7 @@ export class MultiCommunityForm extends Component<Props, State> {
               value={this.state.form.summary}
               onInput={e => handleSummaryChange(this, e)}
               className="form-control"
-              maxLength={150}
+              maxLength={summaryMaxLength}
             />
           </div>
         </div>
@@ -156,15 +162,10 @@ export class MultiCommunityForm extends Component<Props, State> {
             {mv && (
               <button
                 type="button"
-                className={`me-2 btn btn-${
+                className={`me-2 hint--bottom btn btn-${
                   !mv.multi.deleted ? "danger" : "success"
                 }`}
                 onClick={() => handleDelete(this, !mv.multi.deleted)}
-                data-tippy-content={
-                  !mv.multi.deleted
-                    ? I18NextService.i18n.t("delete")
-                    : I18NextService.i18n.t("restore")
-                }
                 aria-label={
                   !mv.multi.deleted
                     ? I18NextService.i18n.t("delete")

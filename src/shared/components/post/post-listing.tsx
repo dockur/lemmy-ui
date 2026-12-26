@@ -35,17 +35,22 @@ import {
   ShowCrossPostsType,
   ShowMarkReadType,
 } from "@utils/types";
-import { tippyMixin } from "../mixins/tippy-mixin";
 import { PostForm } from "./post-form";
 import { PostListingList } from "./post-listing-list";
 import { PostListingCard } from "./post-listing-card";
-import { masonryUpdate } from "@utils/browser";
+import { masonryUpdatePostListings } from "@utils/browser";
 import { RouterContext } from "inferno-router";
 import Viewer from "viewerjs";
 import { viewerJsFullSizeImageUrl } from "@components/common/pictrs-image";
 
 type PostListingState = {
   showEdit: boolean;
+};
+type PostEditProps = {
+  loading: boolean;
+  communityTags: CommunityTag[];
+  onEdit: (form: EditPost) => Promise<void>;
+  onModEdit: (form: ModEditPost) => Promise<void>;
 };
 
 type PostListingProps = {
@@ -54,7 +59,6 @@ type PostListingProps = {
   crossPosts: PostView[];
   admins: PersonView[];
   allLanguages: Language[];
-  communityTags: CommunityTag[];
   siteLanguages: number[];
   showCommunity: boolean;
   showBody: ShowBodyType;
@@ -67,7 +71,6 @@ type PostListingProps = {
   showCrossPosts: ShowCrossPostsType;
   showMarkRead: ShowMarkReadType;
   disableAutoMarkAsRead: boolean;
-  editLoading: boolean;
   notificationRead?: boolean;
   markReadLoading: boolean;
   voteLoading: boolean;
@@ -75,8 +78,7 @@ type PostListingProps = {
   mutePersonName: boolean;
   muteCommunityName: boolean;
   hideAvatar: boolean;
-  onPostEdit: (form: EditPost) => void;
-  onPostModEdit: (form: ModEditPost) => void;
+  edit?: PostEditProps;
   onPostVote: (form: CreatePostLike) => void;
   onPostReport: (form: CreatePostReport) => void;
   onBlockPerson: (form: BlockPerson) => void;
@@ -100,7 +102,6 @@ type PostListingProps = {
   onMarkPostAsRead: (form: MarkPostAsRead) => void;
 };
 
-@tippyMixin
 export class PostListing extends Component<PostListingProps, PostListingState> {
   state: PostListingState = {
     showEdit: false,
@@ -127,7 +128,7 @@ export class PostListing extends Component<PostListingProps, PostListingState> {
     nextProps: Readonly<{ children?: InfernoNode } & PostListingProps>,
   ) {
     // Close the post edit form if it goes from loading to not.
-    if (this.props.editLoading && !nextProps.editLoading) {
+    if (this.props.edit?.loading && !nextProps.edit?.loading) {
       this.setState({ showEdit: false });
     }
   }
@@ -137,15 +138,16 @@ export class PostListing extends Component<PostListingProps, PostListingState> {
   loadViewerJsForImages() {
     this.unloadViewerJs();
     const id = this.props.postView.post.id;
-    const images = document.querySelectorAll(
-      `#post-listing-${id} > div > article > div > article > div > div > p > img`,
+    const imageContainers = document.querySelectorAll(
+      `#post-listing-${id} > div > article > div > article > div > div`,
     );
-    // Load the image viewer for every image in the post body
-    images.forEach((i: HTMLElement) => {
+    // Load the image viewer for every image in the post body into the same viewer instance
+    imageContainers.forEach((i: HTMLElement) => {
       this.viewerjss.push(
         new Viewer(i, {
           url: (image: { src: string }) => viewerJsFullSizeImageUrl(image),
           toolbar: false,
+          navigation: true,
         }),
       );
     });
@@ -169,26 +171,26 @@ export class PostListing extends Component<PostListingProps, PostListingState> {
     return (
       <div
         id={`post-listing-${p.postView.post.id}`}
-        className="post-listing my-2"
+        className="post-listing my-1"
       >
-        {!this.state.showEdit ? (
+        {!(this.state.showEdit && p.edit) ? (
           this.renderListingMode()
         ) : (
           <PostForm
             post_view={p.postView}
-            selectedCommunityTags={this.props.communityTags}
+            selectedCommunityTags={p.edit.communityTags}
             crossPosts={p.crossPosts}
             admins={p.admins}
             enableNsfw={p.enableNsfw}
             showAdultConsentModal={p.showAdultConsentModal}
             allLanguages={p.allLanguages}
             siteLanguages={p.siteLanguages}
-            loading={p.editLoading}
+            loading={p.edit.loading}
             isNsfwCommunity={p.postView.community.nsfw}
             myUserInfo={p.myUserInfo}
             localSite={p.localSite}
-            onEdit={p.onPostEdit}
-            onModEdit={p.onPostModEdit}
+            onEdit={p.edit.onEdit}
+            onModEdit={p.edit.onModEdit}
             onCancel={() => handleEditCancel(this)}
           />
         )}
@@ -239,14 +241,13 @@ export class PostListing extends Component<PostListingProps, PostListingState> {
             showCrossPosts={p.showCrossPosts}
             showMarkRead={p.showMarkRead}
             disableAutoMarkAsRead={p.disableAutoMarkAsRead}
-            editLoading={p.editLoading}
             notificationRead={p.notificationRead}
             markReadLoading={p.markReadLoading}
             voteLoading={p.voteLoading}
             mutePersonName={p.mutePersonName}
             muteCommunityName={p.muteCommunityName}
             hideAvatar={p.hideAvatar}
-            onEditClick={() => handleEditClick(this)}
+            onEditClick={p.edit ? () => handleEditClick(this) : undefined}
             onPostVote={p.onPostVote}
             onPostReport={p.onPostReport}
             onBlockPerson={p.onBlockPerson}
@@ -276,10 +277,10 @@ export class PostListing extends Component<PostListingProps, PostListingState> {
 
 async function handleEditClick(i: PostListing) {
   i.setState({ showEdit: true });
-  await masonryUpdate();
+  await masonryUpdatePostListings();
 }
 
 async function handleEditCancel(i: PostListing) {
   i.setState({ showEdit: false });
-  await masonryUpdate();
+  await masonryUpdatePostListings();
 }

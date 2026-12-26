@@ -8,7 +8,6 @@ import {
 } from "lemmy-js-client";
 import { I18NextService } from "../../services";
 import { MarkdownTextArea } from "../common/markdown-textarea";
-import { tippyMixin } from "../mixins/tippy-mixin";
 import { Prompt } from "inferno-router";
 
 interface TaglineFormProps {
@@ -26,7 +25,6 @@ interface TaglineFormState {
   bypassNavWarning: boolean;
 }
 
-@tippyMixin
 export class TaglineForm extends Component<TaglineFormProps, TaglineFormState> {
   state: TaglineFormState = {
     content: this.props.tagline ? this.props.tagline.content : undefined,
@@ -52,6 +50,7 @@ export class TaglineForm extends Component<TaglineFormProps, TaglineFormState> {
           <div className="col-12">
             {!this.state.clearMarkdown && (
               <MarkdownTextArea
+                typeAndId={{ type_: "tagline", id: this.props.tagline?.id }}
                 initialContent={this.state.content}
                 focus
                 onContentChange={s => this.handleTaglineChange(this, s)}

@@ -3,6 +3,7 @@ import {
   searchUsers,
   personToChoice,
   setIsoData,
+  WithHead,
 } from "@utils/app";
 import {
   resourcesSettled,
@@ -55,13 +56,12 @@ import {
   wrapClient,
 } from "../../services/HttpService";
 import { fetchLimit } from "@utils/config";
-import { tippyMixin } from "../mixins/tippy-mixin";
 import { toast } from "@utils/app";
 import { getHttpBaseInternal } from "../../utils/env";
 import { IRoutePropsWithFetch } from "@utils/routes";
 import { isBrowser } from "@utils/browser";
 import classNames from "classnames";
-import { HtmlTags } from "@components/common/html-tags";
+import { htmlTags } from "@components/common/html-tags";
 import Tabs from "@components/common/tabs";
 import { CommunityForm } from "./community-form";
 import { ResponsiveTableRowHeader, TableHr } from "@components/common/tables";
@@ -76,6 +76,7 @@ import { NoOptionI18nKeys } from "i18next";
 import { CommunityLink } from "./community-link";
 import { FilterChipSelect } from "@components/common/filter-chip-select";
 import { removeLocalStorageMarkdown } from "@components/common/markdown-textarea";
+import { Separator } from "@components/common/separators";
 type CommunitySettingsData = RouteDataResponse<{
   communityRes: GetCommunityResponse;
   followersRes: PagedResponse<PersonView>;
@@ -108,7 +109,7 @@ interface Props {
 }
 
 type PathProps = { name: string };
-type RouteProps = RouteComponentProps<PathProps> & Props;
+type RouteProps = RouteComponentProps<PathProps> & Props & WithHead;
 export type CommunitySettingsFetchConfig = IRoutePropsWithFetch<
   CommunitySettingsData,
   PathProps,
@@ -118,7 +119,7 @@ export type CommunitySettingsFetchConfig = IRoutePropsWithFetch<
 type FollowersListProps = {
   followers: PersonView[];
   myUserInfo?: MyUserInfo;
-};
+} & WithHead;
 
 function FollowersList({ followers, myUserInfo }: FollowersListProps) {
   const nameCols = "col-6 col-md-3";
@@ -172,7 +173,7 @@ function FollowersList({ followers, myUserInfo }: FollowersListProps) {
               )}
             </div>
           </div>
-          <hr key={person.person.id + "hr"} />
+          <Separator key={person.person.id + "hr"} />
         </>
       ))}
     </div>
@@ -180,7 +181,6 @@ function FollowersList({ followers, myUserInfo }: FollowersListProps) {
 }
 
 @scrollMixin
-@tippyMixin
 export class CommunitySettings extends Component<RouteProps, State> {
   private isoData = setIsoData<CommunitySettingsData>(this.context);
   state: State = {
@@ -315,6 +315,7 @@ export class CommunitySettings extends Component<RouteProps, State> {
             <FollowersList
               followers={this.state.followersRes.data.items}
               myUserInfo={this.isoData.myUserInfo}
+              head={this.props.head}
             />
             <PaginatorCursor
               current={this.state.followersCursor}
@@ -330,24 +331,19 @@ export class CommunitySettings extends Component<RouteProps, State> {
   }
 
   render() {
-    const { siteRes, myUserInfo } = this.isoData;
-    const getCommunityRes =
-      this.state.communityRes.state === "success" &&
-      this.state.communityRes.data;
-    const imageUploadDisabled =
-      this.isoData.siteRes.site_view.local_site.image_upload_disabled;
+    htmlTags({
+      head: this.props.head,
+      title: this.documentTitle,
+      context: this.context as RouterContext,
+    });
 
     return (
       <div className="community-settings container">
-        <HtmlTags
-          title={this.documentTitle}
-          context={this.context as RouterContext}
-        />
         <Tabs
           tabs={[
             {
               key: "community",
-              label: I18NextService.i18n.t("community"),
+              label: I18NextService.i18n.t("settings"),
               getNode: isSelected => (
                 <div
                   className={classNames("tab-pane show", {
@@ -356,48 +352,7 @@ export class CommunitySettings extends Component<RouteProps, State> {
                   role="tabpanel"
                   id="community-tab-pane"
                 >
-                  {getCommunityRes && (
-                    <>
-                      <div className="row justify-content-md-center">
-                        <h1 className="col-12 col-md-6 h4 mb-4">
-                          <T i18nKey="x_settings">
-                            <CommunityLink
-                              community={
-                                getCommunityRes.community_view.community
-                              }
-                              myUserInfo={myUserInfo}
-                              muted={false}
-                            />
-                          </T>
-                        </h1>
-                      </div>
-                      <div className="row justify-content-md-center">
-                        <div className="col-12 col-md-6">
-                          <CommunityForm
-                            communityView={getCommunityRes.community_view}
-                            allLanguages={siteRes.all_languages}
-                            siteLanguages={siteRes.discussion_languages}
-                            communityLanguages={
-                              getCommunityRes.discussion_languages
-                            }
-                            onEdit={form => handleEditCommunity(this, form)}
-                            createOrEditLoading={
-                              this.state.editCommunityRes.state === "loading"
-                            }
-                            onDelete={deleted =>
-                              handleDeleteCommunity(this, deleted)
-                            }
-                            deleteLoading={
-                              this.state.deleteCommunityRes.state === "loading"
-                            }
-                            enableNsfw={enableNsfw(siteRes)}
-                            myUserInfo={myUserInfo}
-                            imageUploadDisabled={imageUploadDisabled}
-                          />
-                        </div>
-                      </div>
-                    </>
-                  )}
+                  {this.settingsTab()}
                 </div>
               ),
             },
@@ -428,7 +383,7 @@ export class CommunitySettings extends Component<RouteProps, State> {
                   id="followers-tab-pane"
                 >
                   {this.followersList()}
-                  <hr />
+                  <Separator />
                 </div>
               ),
             },
@@ -449,6 +404,60 @@ export class CommunitySettings extends Component<RouteProps, State> {
             },
           ]}
         />
+      </div>
+    );
+  }
+
+  mainCommunitySettingsCard() {
+    const { siteRes, myUserInfo } = this.isoData;
+    const getCommunityRes =
+      this.state.communityRes.state === "success" &&
+      this.state.communityRes.data;
+    const imageUploadDisabled =
+      this.isoData.siteRes.site_view.local_site.image_upload_disabled;
+
+    return (
+      getCommunityRes && (
+        <>
+          <h5 className="card-title mb-3">
+            <T i18nKey="x_settings">
+              <CommunityLink
+                community={getCommunityRes.community_view.community}
+                myUserInfo={myUserInfo}
+                muted={false}
+              />
+            </T>
+          </h5>
+          <div className="mb-3 row">
+            <CommunityForm
+              communityView={getCommunityRes.community_view}
+              allLanguages={siteRes.all_languages}
+              siteLanguages={siteRes.discussion_languages}
+              communityLanguages={getCommunityRes.discussion_languages}
+              onEdit={form => handleEditCommunity(this, form)}
+              createOrEditLoading={
+                this.state.editCommunityRes.state === "loading"
+              }
+              onDelete={deleted => handleDeleteCommunity(this, deleted)}
+              deleteLoading={this.state.deleteCommunityRes.state === "loading"}
+              enableNsfw={enableNsfw(siteRes)}
+              myUserInfo={myUserInfo}
+              imageUploadDisabled={imageUploadDisabled}
+            />
+          </div>
+        </>
+      )
+    );
+  }
+
+  settingsTab() {
+    return (
+      <div className="row justify-content-md-center">
+        <div className="col-12 col-md-6">
+          <div className="card mb-3">
+            <div className="card-body">{this.mainCommunitySettingsCard()}</div>
+          </div>
+        </div>
       </div>
     );
   }
@@ -543,15 +552,13 @@ export class CommunitySettings extends Component<RouteProps, State> {
                   {amHigherModerator(res.moderators, m, myUserInfo) && (
                     <>
                       <button
-                        className="btn btn-link"
+                        className="btn btn-link hint--bottom"
                         onClick={() =>
                           this.setState({
                             showRemoveModDialog: m,
                           })
                         }
-                        data-tippy-content={I18NextService.i18n.t(
-                          "remove_as_mod",
-                        )}
+                        aria-label={I18NextService.i18n.t("remove_as_mod")}
                       >
                         <Icon icon="x" classes="icon-inline text-danger" />
                       </button>
@@ -588,15 +595,13 @@ export class CommunitySettings extends Component<RouteProps, State> {
                   ) && (
                     <>
                       <button
-                        className="btn btn-link"
+                        className="btn btn-link hint--bottom"
                         onClick={() =>
                           this.setState({
                             showTransferDialog: m,
                           })
                         }
-                        data-tippy-content={I18NextService.i18n.t(
-                          "transfer_community",
-                        )}
+                        aria-label={I18NextService.i18n.t("transfer_community")}
                       >
                         <Icon icon="transfer" classes="icon-inline" />
                       </button>
@@ -639,11 +644,12 @@ export class CommunitySettings extends Component<RouteProps, State> {
               </div>
             ))}
         </div>
-        <hr />
+        <Separator />
         <div className="row mb-4">
           <div className="col-12 col-md-4">
             <FilterChipSelect
               label={"appoint_mod"}
+              showSingleDeselect={false}
               multiple={false}
               allOptions={this.state.addModSearchOptions}
               selectedOptions={[]}

@@ -16,11 +16,17 @@ import { Icon, Spinner } from "../common/icon";
 import { ImageUploadForm } from "../common/image-upload-form";
 import { LanguageSelect } from "../common/language-select";
 import { MarkdownTextArea } from "../common/markdown-textarea";
-import { tippyMixin } from "../mixins/tippy-mixin";
-import { validActorRegexPattern } from "@utils/config";
+import {
+  actorNameMaxLength,
+  actorNameMinLength,
+  displayNameMaxLength,
+  displayNameMinLength,
+  validActorRegexPattern,
+} from "@utils/config";
 import { userNotLoggedInOrBanned } from "@utils/app";
 import { CommunityVisibilityDropdown } from "@components/common/community-visibility-dropdown";
 import { VoteSettingsDropdown } from "@components/common/vote-settings-dropdown";
+import { Separator } from "@components/common/separators";
 
 interface CommunityFormProps {
   communityView?: CommunityView; // If a community is given, that means this is an edit
@@ -58,7 +64,6 @@ interface CommunityFormState {
   submitted: boolean;
 }
 
-@tippyMixin
 export class CommunityForm extends Component<
   CommunityFormProps,
   CommunityFormState
@@ -123,8 +128,8 @@ export class CommunityForm extends Component<
             >
               {I18NextService.i18n.t("name")}
               <span
-                className="position-absolute pointer unselectable ms-2 text-muted"
-                data-tippy-content={I18NextService.i18n.t("name_explain")}
+                className="position-absolute pointer unselectable ms-2 text-muted hint--bottom"
+                aria-label={I18NextService.i18n.t("name_explain")}
               >
                 <Icon icon="help-circle" classes="icon-inline" />
               </span>
@@ -137,7 +142,8 @@ export class CommunityForm extends Component<
                 value={this.state.form.name}
                 onInput={e => handleCommunityNameChange(this, e)}
                 required
-                minLength={2}
+                minLength={actorNameMinLength}
+                maxLength={actorNameMaxLength}
                 pattern={validActorRegexPattern}
                 title={I18NextService.i18n.t("community_reqs")}
               />
@@ -151,8 +157,8 @@ export class CommunityForm extends Component<
           >
             {I18NextService.i18n.t("display_name")}
             <span
-              className="position-absolute pointer unselectable ms-2 text-muted"
-              data-tippy-content={I18NextService.i18n.t("display_name_explain")}
+              className="position-absolute pointer unselectable ms-2 text-muted hint--bottom"
+              aria-label={I18NextService.i18n.t("display_name_explain")}
             >
               <Icon icon="help-circle" classes="icon-inline" />
             </span>
@@ -164,8 +170,8 @@ export class CommunityForm extends Component<
               value={this.state.form.title}
               onInput={e => handleCommunityTitleChange(this, e)}
               className="form-control"
-              minLength={3}
-              maxLength={100}
+              minLength={displayNameMinLength}
+              maxLength={displayNameMaxLength}
             />
           </div>
         </div>
@@ -261,6 +267,7 @@ export class CommunityForm extends Component<
               </div>
             )}
             <MarkdownTextArea
+              typeAndId={{ type_: "community", id: cv?.community?.id }}
               initialContent={this.state.form.sidebar}
               placeholder={I18NextService.i18n.t("sidebar") ?? undefined}
               onContentChange={val => handleCommunitySidebarChange(this, val)}
@@ -325,6 +332,20 @@ export class CommunityForm extends Component<
             </div>
           </div>
         </div>
+        <details className="col-form-label mb-3">
+          <summary>{I18NextService.i18n.t("language_plural")}</summary>
+          <LanguageSelect
+            allLanguages={this.props.allLanguages}
+            siteLanguages={this.props.siteLanguages}
+            showSite
+            selectedLanguageIds={this.state.form.discussion_languages}
+            multiple
+            onChange={val => handleDiscussionLanguageChange(this, val)}
+            myUserInfo={this.props.myUserInfo}
+          />
+        </details>
+        <Separator />
+        <h5 className="card-title mb-3">{I18NextService.i18n.t("voting")}</h5>
         <div className="mb-3 row align-items-center">
           {(
             [
@@ -349,16 +370,7 @@ export class CommunityForm extends Component<
             </>
           ))}
         </div>
-        <LanguageSelect
-          allLanguages={this.props.allLanguages}
-          siteLanguages={this.props.siteLanguages}
-          showSite
-          selectedLanguageIds={this.state.form.discussion_languages}
-          multiple
-          onChange={val => handleDiscussionLanguageChange(this, val)}
-          myUserInfo={this.props.myUserInfo}
-        />
-        <div className="mb-3 row">
+        <div className="row">
           <div className="col-12">
             <button
               type="submit"
@@ -376,15 +388,10 @@ export class CommunityForm extends Component<
             {cv && (
               <button
                 type="button"
-                className={`me-2 btn btn-${
+                className={`me-2 hint--bottom btn btn-${
                   !cv.community.deleted ? "danger" : "success"
                 }`}
                 onClick={() => handleDelete(this, !cv.community.deleted)}
-                data-tippy-content={
-                  !cv.community.deleted
-                    ? I18NextService.i18n.t("delete")
-                    : I18NextService.i18n.t("restore")
-                }
                 aria-label={
                   !cv.community.deleted
                     ? I18NextService.i18n.t("delete")
