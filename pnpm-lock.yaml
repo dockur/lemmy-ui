@@ -351,7 +351,7 @@ importers:
         version: 17.1.0(sass@1.107.1)(webpack@5.112.2)
       serialize-javascript:
         specifier: ^7.1.4
-        version: 7.1.4
+        version: 7.1.6
       service-worker-webpack:
         specifier: ^1.0.0
         version: 1.0.0(supports-color@8.1.1)(webpack@5.112.2)
@@ -4625,8 +4625,8 @@ packages:
   serialize-javascript@6.0.2:
     resolution: {integrity: sha512-Saa1xPByTTq2gdeFZYLLo+RFE35NHZkAbqZeWNd3BpzppeVisAqpDjcp8dyf6uIvEqJRd46jemmyA4iFIeVk8g==}
 
-  serialize-javascript@7.1.4:
-    resolution: {integrity: sha512-FqlEuoTq/zRmA4Lg6aOqyH3lCHbUtCB0bmHCeFniX2GBdDqMJM3FwdvEhlE5Pim1dlt2FfBdVPmUNNiGhhKqpw==}
+  serialize-javascript@7.1.6:
+    resolution: {integrity: sha512-ig+UqQwIFgDLXrhdgJBMEvLQ7SwEDlIy7gOdt/7hhqzivcYAbh/VuAtImD0RjEr5UMO2/elTYnurrdMvZOWhRA==}
     engines: {node: '>=20.0.0'}
 
   serve-index@1.9.2:
@@ -7798,7 +7798,7 @@ snapshots:
       glob-parent: 6.0.2
       normalize-path: 3.0.0
       schema-utils: 4.8.1(webpack@5.112.2)
-      serialize-javascript: 7.1.4
+      serialize-javascript: 7.1.6
       tinyglobby: 0.2.17
       webpack: 5.112.2(postcss@8.5.32)(sharp@0.35.5(@types/node@26.6.11))(webpack-cli@7.3.1)
 
@@ -9776,7 +9776,7 @@ snapshots:
     dependencies:
       randombytes: 2.1.0
 
-  serialize-javascript@7.1.4: {}
+  serialize-javascript@7.1.6: {}
 
   serve-index@1.9.2(supports-color@8.1.1):
     dependencies:
